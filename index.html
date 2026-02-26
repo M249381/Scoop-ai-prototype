@@ -1,0 +1,1665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Interrogator</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- API Configuration -->
+    <script>
+        window.ELEVENLABS_API_KEY = 'sk_072509962e7bccee5740f33deafb7b8ecda5c75b1c6eabef';
+        window.ELEVENLABS_VOICE_ID = '21m00Tcm4TlvDq8ikWAM';
+        window.DID_API_KEY = 'eHA3Z2p3eDJoOEBwcml2YXRlcmVsYXkuYXBwbGVpZC5jb20:KgPHPXLZ2kgk8x6uUsntg';
+    </script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap');
+        
+        body { 
+            background-color: #020617; 
+            overflow: hidden; 
+            margin: 0; 
+            font-family: 'JetBrains Mono', monospace;
+            color: #cbd5e1;
+        }
+
+        .scanline {
+            width: 100%;
+            height: 100px;
+            z-index: 50;
+            background: linear-gradient(0deg, rgba(0, 0, 0, 0) 0%, rgba(6, 182, 212, 0.02) 50%, rgba(0, 0, 0, 0) 100%);
+            opacity: 0.1;
+            position: absolute;
+            bottom: 100%;
+            animation: scanline 6s linear infinite;
+            pointer-events: none;
+        }
+
+        @keyframes scanline {
+            0% { bottom: 100%; }
+            100% { bottom: -100px; }
+        }
+
+        .avatar-glow {
+            filter: blur(40px);
+            transition: all 0.5s ease-in-out;
+        }
+
+        /* Snap Scrolling */
+        .story-container {
+            height: 100vh;
+            scroll-snap-type: y mandatory;
+            overflow-y: scroll;
+            scrollbar-width: none; /* Firefox */
+            -ms-overflow-style: none;  /* IE and Edge */
+        }
+        .story-container::-webkit-scrollbar {
+            display: none; /* Chrome, Safari, Opera */
+        }
+        .story-card {
+            height: 100vh;
+            scroll-snap-align: start;
+            scroll-snap-stop: always;
+            position: relative;
+        }
+
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .nav-link {
+            position: relative;
+            transition: all 0.3s ease;
+        }
+        .nav-link.active::after {
+            content: '';
+            position: absolute;
+            bottom: -18px;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: #06b6d4;
+            box-shadow: 0 0 10px #06b6d4;
+        }
+
+        .play-button {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .story-card:hover .play-button {
+            transform: scale(1.1);
+            background: rgba(6, 182, 212, 0.2);
+            border-color: #06b6d4;
+        }
+
+        .mask-fade-top {
+            mask-image: linear-gradient(to top, black 80%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to top, black 80%, transparent 100%);
+        }
+
+        /* Human Avatar Animations */
+        @keyframes subtle-breathe {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.015); }
+        }
+
+        .avatar-breathe {
+            animation: subtle-breathe 4s ease-in-out infinite;
+        }
+
+        @keyframes audio-pulse {
+            0%, 100% { opacity: 0.3; transform: scale(1); }
+            50% { opacity: 0.6; transform: scale(1.02); }
+        }
+
+        .avatar-speaking {
+            animation: audio-pulse 0.3s ease-in-out infinite;
+        }
+
+        /* Mobile Responsive Styles */
+        @media (max-width: 768px) {
+            .nav-link.active::after {
+                bottom: -10px;
+            }
+
+            .story-card {
+                flex-direction: column !important;
+            }
+
+            .avatar-mobile {
+                transform: scale(0.7);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback, useMemo, useImperativeHandle, forwardRef } = React;
+
+        // HeyGen Avatar Configuration
+        const HEYGEN_CONFIG = {
+            avatarId: 'Annie_expressive9_public',
+            // You need to provide your HeyGen API key here
+            apiKey: '' // Add your HeyGen API key
+        };
+
+        // HeyGen avatar instance
+        let heygenAvatar = null;
+
+        // --- Michel's Question Categories ---
+        const QUESTION_CATEGORIES = {
+            INVENTION: [
+                "How does the underlying technology work?",
+                "What is the core scientific or technical breakthrough here?",
+                "Have you secured any intellectual property or patents for this?",
+                "What was the biggest technical challenge you overcame?",
+                "How do you know this is actually possible and not just theoretical?",
+                "What are the physical or technical limits of this invention?",
+                "Who is the lead engineer or scientist behind this?"
+            ],
+            EXECUTION: [
+                "How do you plan to compete with the incumbents already in this space?",
+                "What is your unique distribution strategy?",
+                "Why hasn't a larger player already dominated this niche?",
+                "Is this a winner-take-all market, or can you carve out a sustainable slice?",
+                "What is your cost of customer acquisition compared to the industry average?",
+                "How do you maintain a moat if others have more capital?",
+                "Which specific competitor are you most worried about?"
+            ],
+            CLARITY: [
+                "Can you describe this in more concrete terms?",
+                "Let's be precise. What exactly is the product you've built?",
+                "I'm looking for the substance here. Beyond the pitch, what is the 'thing' itself?",
+                "Avoid the buzzwords for a moment. What is the core function of this idea?",
+                "Help me see the reality of it. What does it actually do in plain language?"
+            ],
+            PROBLEM: [
+                "What situation causes this problem to appear?",
+                "Is this a meaningful problem, or just a minor inconvenience?",
+                "Walk me through the exact moment someone realizes they need this.",
+                "What is the specific cost of not solving this problem?",
+                "Why does this need to be solved now, specifically?"
+            ],
+            CUSTOMER: [
+                "Who experiences this problem most often?",
+                "If we were to look at your first ten users, who are they exactly?",
+                "Where specifically do these people look for solutions currently?",
+                "Why would a rational person choose your solution over their current method?",
+                "Describe the specific user persona that finds this indispensable.",
+                "How frequently / severely does this problem hurt the target user right now?",
+                            ],
+            VALIDATION: [
+                "What have you learned from real users so far?",
+                "What evidence supports the claim that people want this solved in this way?",
+                "What is the most challenging piece of feedback you've received so far?",
+                "Have you tested this with anyone who isn't a friend or family member?",
+                "What does the data from your initial testing actually tell us?"
+            ],
+            SUSTAINABILITY: [
+                "Who would be willing to pay for this, and why?",
+                "Is there a logical path to sustainability here?",
+                "How do you create value that someone is actually willing to exchange money for?",
+                "What is the fundamental unit of value in this business?",
+                "How does this sustain itself once the initial excitement fades?"
+            ],
+            AWARENESS: [
+                "What do you see as the most significant challenge ahead?",
+                "What are the primary risks to this idea's realism?",
+                "Who else is working in this space, and why are you different?",
+                "What happens if your primary assumption is wrong?",
+                "What is the one thing you are most concerned about regarding the market?"
+            ]
+        };
+
+        // D-ID Avatar Component - Real AI-Generated Talking Head
+        const TalkingHeadAvatar = forwardRef(({ isAISpeaking, isUserSpeaking, isAIThinking, onReady, onError }, ref) => {
+            const videoRef = useRef(null);
+            const [videoUrl, setVideoUrl] = useState(null);
+            const [isGenerating, setIsGenerating] = useState(false);
+            const [isReady, setIsReady] = useState(false);
+            const [error, setError] = useState(null);
+
+            // Professional presenter image for D-ID
+            const PRESENTER_IMAGE = "https://create-images-results.d-id.com/DefaultPresenters/Noelle_f/image.jpeg";
+
+            useEffect(() => {
+                setIsReady(true);
+                onReady?.();
+            }, [onReady]);
+
+            // Play/pause video based on speaking state
+            useEffect(() => {
+                if (videoRef.current && videoUrl) {
+                    if (isAISpeaking) {
+                        videoRef.current.play().catch(() => {});
+                    } else {
+                        // Don't pause - let video finish naturally
+                    }
+                }
+            }, [isAISpeaking, videoUrl]);
+
+            // Create D-ID talk and get video
+            const generateTalkingVideo = async (text) => {
+                setIsGenerating(true);
+
+                try {
+                    // Create talk request
+                    const createResponse = await fetch('https://api.d-id.com/talks', {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': `Basic ${window.DID_API_KEY}`,
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            source_url: PRESENTER_IMAGE,
+                            script: {
+                                type: 'text',
+                                input: text,
+                                provider: {
+                                    type: 'microsoft',
+                                    voice_id: 'en-US-JennyNeural'
+                                }
+                            },
+                            config: {
+                                fluent: true,
+                                pad_audio: 0.5
+                            }
+                        })
+                    });
+
+                    if (!createResponse.ok) {
+                        throw new Error('Failed to create D-ID talk');
+                    }
+
+                    const createData = await createResponse.json();
+                    const talkId = createData.id;
+
+                    // Poll for completion
+                    let resultUrl = null;
+                    let attempts = 0;
+                    const maxAttempts = 30;
+
+                    while (!resultUrl && attempts < maxAttempts) {
+                        await new Promise(r => setTimeout(r, 1000));
+
+                        const statusResponse = await fetch(`https://api.d-id.com/talks/${talkId}`, {
+                            headers: {
+                                'Authorization': `Basic ${window.DID_API_KEY}`
+                            }
+                        });
+
+                        const statusData = await statusResponse.json();
+
+                        if (statusData.status === 'done') {
+                            resultUrl = statusData.result_url;
+                        } else if (statusData.status === 'error') {
+                            throw new Error('D-ID processing failed');
+                        }
+
+                        attempts++;
+                    }
+
+                    if (resultUrl) {
+                        setVideoUrl(resultUrl);
+                        setIsGenerating(false);
+                        return resultUrl;
+                    }
+
+                    throw new Error('Timeout waiting for D-ID video');
+
+                } catch (err) {
+                    console.error('D-ID error:', err);
+                    setIsGenerating(false);
+                    setError('Failed to generate video');
+                    setTimeout(() => setError(null), 5000);
+                    return null;
+                }
+            };
+
+            // Expose methods via ref
+            useImperativeHandle(ref, () => ({
+                speak: generateTalkingVideo,
+                stopTalking: () => {
+                    if (videoRef.current) {
+                        videoRef.current.pause();
+                    }
+                },
+                stop: () => {},
+                isReady: () => isReady && !isGenerating
+            }), [isReady, isGenerating]);
+
+            return (
+                <div className="relative w-72 h-72 flex items-center justify-center">
+                    {/* Ambient glow */}
+                    <div className={"absolute -inset-16 rounded-full transition-all duration-700 blur-3xl " + (
+                        isAISpeaking ? 'bg-cyan-500/40 opacity-100' :
+                        isUserSpeaking ? 'bg-green-500/25 opacity-90' :
+                        isAIThinking ? 'bg-purple-500/30 opacity-95' : 'bg-cyan-900/15 opacity-60'
+                    )}></div>
+
+                    {/* Audio rings when speaking */}
+                    {isAISpeaking && (
+                        <>
+                            <div className="absolute rounded-full border border-cyan-500/40 animate-pulse" style={{ width: '240px', height: '240px' }}></div>
+                            <div className="absolute rounded-full border border-cyan-400/20 animate-pulse" style={{ width: '260px', height: '260px', animationDelay: '0.3s' }}></div>
+                        </>
+                    )}
+
+                    {/* Main avatar container */}
+                    <div className={"relative w-56 h-56 rounded-full overflow-hidden transition-all duration-300 " + (
+                        isAISpeaking ? 'ring-4 ring-cyan-500/50 shadow-[0_0_40px_rgba(6,182,212,0.4)]' :
+                        isAIThinking || isGenerating ? 'ring-4 ring-purple-500/40 shadow-[0_0_30px_rgba(168,85,247,0.3)]' :
+                        'ring-2 ring-white/10 shadow-[0_0_60px_rgba(0,0,0,0.5)]'
+                    )}>
+                        {/* Idle image */}
+                        <img
+                            src={PRESENTER_IMAGE}
+                            alt="Michel - AI Interviewer"
+                            className={"absolute inset-0 w-full h-full object-cover transition-opacity duration-300 " + (
+                                (isAISpeaking && videoUrl) ? 'opacity-0' : 'opacity-100'
+                            )}
+                        />
+
+                        {/* D-ID Video */}
+                        {videoUrl && (
+                            <video
+                                ref={videoRef}
+                                src={videoUrl}
+                                autoPlay
+                                muted
+                                playsInline
+                                crossOrigin="anonymous"
+                                onLoadedData={() => {
+                                    if (videoRef.current) {
+                                        videoRef.current.muted = false;
+                                        videoRef.current.play().catch(() => {});
+                                    }
+                                }}
+                                onEnded={() => setVideoUrl(null)}
+                                className={"absolute inset-0 w-full h-full object-cover transition-opacity duration-300 " + (
+                                    videoUrl ? 'opacity-100' : 'opacity-0'
+                                )}
+                            />
+                        )}
+
+                        {/* Generating indicator */}
+                        {isGenerating && (
+                            <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80">
+                                <div className="flex flex-col items-center space-y-2">
+                                    <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin"></div>
+                                    <span className="text-[9px] text-purple-400 uppercase tracking-wider">Generating</span>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Error indicator */}
+                        {error && (
+                            <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80">
+                                <div className="flex flex-col items-center space-y-2">
+                                    <div className="w-8 h-8 flex items-center justify-center text-red-400 text-xl">!</div>
+                                    <span className="text-[9px] text-red-400 uppercase tracking-wider">{error}</span>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* State overlay */}
+                        <div className={"absolute inset-0 transition-all duration-300 pointer-events-none " + (
+                            isAISpeaking ? 'bg-gradient-to-t from-cyan-900/10 via-transparent to-transparent' :
+                            isAIThinking ? 'bg-gradient-to-t from-purple-900/20 via-transparent to-transparent' : ''
+                        )}></div>
+                    </div>
+
+                    {/* Speaking pulse */}
+                    {isAISpeaking && !isGenerating && (
+                        <div className="absolute inset-0 w-56 h-56 m-auto rounded-full border-2 border-cyan-500/30 animate-ping" style={{animationDuration: '2s'}}></div>
+                    )}
+
+                    {/* Thinking/generating dots */}
+                    {(isAIThinking || isGenerating) && (
+                        <div className="absolute -bottom-4 left-1/2 -translate-x-1/2 flex space-x-1.5 bg-slate-900/80 px-3 py-1.5 rounded-full border border-purple-500/30">
+                            <div className="w-2 h-2 bg-purple-400 rounded-full animate-bounce"></div>
+                            <div className="w-2 h-2 bg-purple-400 rounded-full animate-bounce" style={{animationDelay: "150ms"}}></div>
+                            <div className="w-2 h-2 bg-purple-400 rounded-full animate-bounce" style={{animationDelay: "300ms"}}></div>
+                        </div>
+                    )}
+
+                    {/* Name badge */}
+                    <div className="absolute -bottom-8 left-1/2 -translate-x-1/2">
+                        <div className="text-[10px] font-bold tracking-[0.3em] text-cyan-500/70 uppercase">Michel</div>
+                    </div>
+                </div>
+            );
+        });
+
+        const INITIAL_STORIES = [
+            { 
+                id: 101, 
+                title: "AI That Helps Students Study Smarter", 
+                startup: "EduPulse", 
+                scoops: 142, 
+                category: "EdTech", 
+                color: "from-cyan-900/40", 
+                image: "https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=800&q=80",
+                transcript: [
+                    { sender: 'ai', text: "Welcome to Scoop A.I. Tell me, what exactly is EduPulse?" },
+                    { sender: 'user', text: "We use AI to personalize study plans for college students based on their learning speed." },
+                    { sender: 'ai', text: "And why would a rational student choose this over just reading the textbook?" },
+                    { sender: 'user', text: "Because textbooks are static. Our AI identifies gaps in knowledge and fixes them in real-time." }
+                ]
+            },
+            { 
+                id: 102, 
+                title: "A Marketplace for Local Chefs", 
+                startup: "HomeDine", 
+                scoops: 89, 
+                category: "Food", 
+                color: "from-orange-900/40", 
+                image: "https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&q=80",
+                transcript: [
+                    { sender: 'ai', text: "Michel here. HomeDine sounds like a hobby. Is this a real business?" },
+                    { sender: 'user', text: "It's a platform connecting home chefs with neighbors who want authentic, healthy meals." },
+                    { sender: 'ai', text: "How do you handle the massive regulatory hurdles for home kitchens?" },
+                    { sender: 'user', text: "We only partner with chefs who have certified commercial-grade residential kitchens." }
+                ]
+            },
+            { 
+                id: 103, 
+                title: "An App That Reduces Food Waste", 
+                startup: "FreshSave", 
+                scoops: 125, 
+                category: "Sustainability", 
+                color: "from-emerald-900/40", 
+                image: "https://images.unsplash.com/photo-1542838132-92c53300491e?w=800&q=80",
+                transcript: [
+                    { sender: 'ai', text: "Every founder claims they are sustainable. What is the core function of FreshSave?" },
+                    { sender: 'user', text: "We connect grocery stores with local charities to distribute near-expiry food instantly." },
+                    { sender: 'ai', text: "Who pays for this? The store or the charity?" },
+                    { sender: 'user', text: "The stores pay a small subscription to avoid landfill taxes and get CSR tax credits." }
+                ]
+            },
+            { 
+                id: 104, 
+                title: "Decentralized Energy Grid", 
+                startup: "PowerMesh", 
+                scoops: 42, 
+                category: "Energy", 
+                color: "from-amber-900/40", 
+                image: "https://images.unsplash.com/photo-1473341304170-971dccb5ac1e?w=800&q=80",
+                transcript: [
+                    { sender: 'ai', text: "Energy is a crowded space. What makes PowerMesh actually work?" },
+                    { sender: 'user', text: "We use mesh networking to allow neighbors to trade solar energy without a central utility." }
+                ]
+            },
+            { 
+                id: 105, 
+                title: "AI-Powered Plant Care", 
+                startup: "Leafy", 
+                scoops: 31, 
+                category: "Home", 
+                color: "from-green-900/40", 
+                image: "https://images.unsplash.com/photo-1466692476868-aef1dfb1e735?w=800&q=80",
+                transcript: [
+                    { sender: 'ai', text: "Is this just a moisture sensor, or is there real intelligence here?" },
+                    { sender: 'user', text: "It uses computer vision to detect early signs of pest infestation and nutrient deficiency." }
+                ]
+            },
+            { 
+                id: 106, 
+                title: "Hyperlocal Delivery by Drones", 
+                startup: "SkyDrop", 
+                scoops: 15, 
+                category: "Logistics", 
+                color: "from-slate-900/40", 
+                image: "https://images.unsplash.com/photo-1508614589041-895b88991e3e?w=800&q=80",
+                transcript: [
+                    { sender: 'ai', text: "Regulations are killing drone delivery. How do you bypass the FAA?" },
+                    { sender: 'user', text: "We operate exclusively on private campuses and gated communities where rules are different." }
+                ]
+            }
+        ];
+
+        const App = () => {
+            const [view, setView] = useState('feed'); // 'feed' | 'interview'
+            const [feedType, setFeedType] = useState('popular'); // 'popular' | 'upcoming'
+            const [stories, setStories] = useState(INITIAL_STORIES);
+            const [scoopedIds, setScoopedIds] = useState(new Set());
+            const [showTranscripts, setShowTranscripts] = useState(false);
+            const [showQRCode, setShowQRCode] = useState(false);
+            const [newStartupName, setNewStartupName] = useState('');
+            const [newStartupIdea, setNewStartupIdea] = useState('');
+            const [userName, setUserName] = useState('');
+
+            // --- Interview State ---
+            const [hasStarted, setHasStarted] = useState(false);
+            const [isAIThinking, setIsAIThinking] = useState(false);
+            const [isAISpeaking, setIsAISpeaking] = useState(false);
+            const [isUserSpeaking, setIsUserSpeaking] = useState(false);
+            const [substanceScore, setSubstanceScore] = useState(15);
+            const [timeLeft, setTimeLeft] = useState(120);
+            const [mood, setMood] = useState('neutral');
+            const [usedQuestions, setUsedQuestions] = useState([]);
+            const [isInterviewOver, setIsInterviewOver] = useState(false);
+            const [interviewMode, setInterviewMode] = useState('unknown'); // 'unknown' | 'invention' | 'execution'
+            const [transcript, setTranscript] = useState([]);
+            const [recordedVideoUrl, setRecordedVideoUrl] = useState(null);
+            const [interviewStartTime, setInterviewStartTime] = useState(0);
+            
+            const recognitionRef = useRef(null);
+            const videoRef = useRef(null);
+            const recorderRef = useRef(null);
+            const recordedChunksRef = useRef([]);
+            const synthRef = window.speechSynthesis;
+
+            // Priority list of natural-sounding female voices for Michel
+            // Ordered by quality/naturalness
+            const PREFERRED_VOICES = [
+                'Samantha',                    // macOS - very natural, warm
+                'Ava',                         // macOS Siri voice - newer, natural
+                'Zoe',                         // macOS - premium voice
+                'Allison',                     // macOS - premium voice
+                'Susan',                       // macOS - premium voice
+                'Karen',                       // macOS Australian - clear
+                'Google UK English Female',   // Chrome - good quality
+                'Google US English',          // Chrome - fallback
+                'Microsoft Aria',             // Windows 11 - neural voice
+                'Microsoft Jenny',            // Windows 11 - neural voice
+                'Microsoft Zira',             // Windows - decent quality
+                'Fiona',                      // macOS Scottish
+                'Moira',                      // macOS Irish
+                'Tessa',                      // macOS South African
+                'Veena',                      // macOS Indian English
+                'Female',                     // Generic fallback
+                'en-US',                      // Locale fallback
+                'en-GB'                       // UK locale fallback
+            ];
+
+            // HeyGen Avatar refs and state
+            const talkingHeadAvatarRef = useRef(null);
+            const [avatarReady, setAvatarReady] = useState(false);
+            const [avatarError, setAvatarError] = useState(null);
+
+            const formatTime = (seconds) => {
+                const mins = Math.floor(seconds / 60);
+                const secs = seconds % 60;
+                return `${mins}:${secs.toString().padStart(2, '0')}`;
+            };
+
+            const displayStories = useMemo(() => {
+                const sorted = [...stories].sort((a, b) => b.scoops - a.scoops);
+                if (feedType === 'popular') {
+                    return sorted.slice(0, 3);
+                }
+                return sorted.slice(3);
+            }, [stories, feedType]);
+
+            const [playingId, setPlayingId] = useState(null);
+            const [feedAISpeaking, setFeedAISpeaking] = useState(false);
+            const feedAudioRef = useRef(new Audio());
+
+            const [playTime, setPlayTime] = useState(0);
+
+            useEffect(() => {
+                if (view !== 'feed') return;
+                
+                const observer = new IntersectionObserver((entries) => {
+                    entries.forEach(entry => {
+                        const video = entry.target.querySelector('video');
+                        if (entry.isIntersecting) {
+                            const id = parseInt(entry.target.getAttribute('data-id'));
+                            setPlayingId(id);
+                        }
+                    });
+                }, { threshold: 0.5 });
+
+                const cards = document.querySelectorAll('.story-card');
+                cards.forEach(card => observer.observe(card));
+
+                return () => observer.disconnect();
+            }, [view, displayStories]);
+
+            useEffect(() => {
+                setPlayTime(0);
+                if (!playingId || view !== 'feed') {
+                    synthRef.cancel();
+                    return;
+                }
+
+                const story = stories.find(s => s.id === playingId);
+                if (!story) return;
+
+                const videoEl = document.getElementById(`video-${story.id}`);
+                
+                synthRef.cancel();
+
+                if (story.videoUrl && videoEl) {
+                    videoEl.muted = false;
+                    videoEl.loop = false;
+                    videoEl.currentTime = 0;
+                    
+                    const onTimeUpdate = () => setPlayTime(videoEl.currentTime);
+                    videoEl.ontimeupdate = onTimeUpdate;
+                    
+                    videoEl.onended = () => {
+                        videoEl.muted = true;
+                        videoEl.loop = true;
+                        videoEl.play();
+                    };
+                    
+                    videoEl.play().catch(() => {});
+                } else if (story.transcript) {
+                    let currentMsg = 0;
+
+                    // Get best voice for AI (Michel) using same priority list
+                    const getFeedVoice = (isAI) => {
+                        const voices = synthRef.getVoices();
+                        if (!voices.length) return null;
+
+                        if (isAI) {
+                            // Use the same preferred voices as the main speak function
+                            for (const preferred of PREFERRED_VOICES) {
+                                const match = voices.find(v =>
+                                    v.name.includes(preferred) ||
+                                    v.name.toLowerCase().includes(preferred.toLowerCase())
+                                );
+                                if (match) return match;
+                            }
+                            // Fallback for AI voice
+                            return voices.find(v => v.lang.startsWith('en') && v.name.toLowerCase().includes('female')) || voices[0];
+                        } else {
+                            // User voice - try to find a different voice for contrast
+                            return voices.find(v => v.name.includes('Google US English') || v.name.includes('Alex') || v.name.includes('Daniel')) || voices[0];
+                        }
+                    };
+
+                    const playNext = () => {
+                        if (currentMsg < story.transcript.length) {
+                            const msg = story.transcript[currentMsg];
+                            const utterance = new SpeechSynthesisUtterance(msg.text);
+
+                            if (msg.sender === 'ai') {
+                                utterance.voice = getFeedVoice(true);
+                                // Same professional tone as interview with slight variation
+                                const pitchVariation = (Math.random() - 0.5) * 0.1;
+                                const rateVariation = (Math.random() - 0.5) * 0.06;
+                                utterance.pitch = 1.0 + pitchVariation;
+                                utterance.rate = 0.9 + rateVariation;
+                                utterance.volume = 1.0;
+                            } else {
+                                utterance.voice = getFeedVoice(false);
+                                utterance.pitch = 1.0;
+                                utterance.rate = 1.0;
+                            }
+
+                            utterance.onstart = () => {
+                                setPlayTime(msg.startTime || currentMsg * 5);
+                                // Animate avatar when AI speaks in feed
+                                if (msg.sender === 'ai') {
+                                    setFeedAISpeaking(true);
+                                } else {
+                                    setFeedAISpeaking(false);
+                                }
+                            };
+
+                            utterance.onend = () => {
+                                setFeedAISpeaking(false);
+                                currentMsg++;
+                                // Natural pause between messages (400-700ms)
+                                const pauseDuration = 400 + Math.random() * 300;
+                                setTimeout(playNext, pauseDuration);
+                            };
+                            synthRef.speak(utterance);
+                        } else {
+                            // All messages done
+                            setFeedAISpeaking(false);
+                        }
+                    };
+                    playNext();
+                }
+
+                return () => {
+                    if (videoEl) {
+                        videoEl.pause();
+                        videoEl.muted = true;
+                    }
+                    synthRef.cancel();
+                    setFeedAISpeaking(false);
+                };
+            }, [playingId, view]);
+
+            const playSession = (story) => {
+                if (playingId === story.id) {
+                    setPlayingId(null);
+                } else {
+                    setPlayingId(story.id);
+                }
+            };
+
+            const handleScoop = (id) => {
+                if (scoopedIds.has(id)) return;
+                setScoopedIds(prev => new Set(prev).add(id));
+                setStories(prev => prev.map(s => s.id === id ? { ...s, scoops: s.scoops + 1 } : s));
+            };
+
+            const toggleView = (v) => {
+                if (v === 'feed') {
+                    setHasStarted(false);
+                    setInterviewMode('unknown');
+                    setNewStartupName('');
+                    setNewStartupIdea('');
+                    setUserName('');
+                    setTranscript([]);
+                    setRecordedVideoUrl(null);
+                    // Cleanup HeyGen avatar
+                    if (talkingHeadAvatarRef.current) {
+                        talkingHeadAvatarRef.current?.stop?.();
+                    }
+                    setAvatarReady(false);
+                    setAvatarError(null);
+                }
+                // Stop any playing feed audio when moving
+                synthRef.cancel();
+                feedAudioRef.current.pause();
+                setPlayingId(null);
+                setView(v);
+            };
+
+            const toggleFeed = (f) => {
+                setFeedType(f);
+                setView('feed');
+                setHasStarted(false);
+                setIsInterviewOver(false);
+                setTimeLeft(120);
+                setSubstanceScore(15);
+                setUsedQuestions([]);
+                setInterviewMode('unknown');
+                setMood('neutral');
+                setNewStartupName('');
+                setNewStartupIdea('');
+                setUserName('');
+                setTranscript([]);
+                setRecordedVideoUrl(null);
+                setPlayingId(null);
+                synthRef.cancel();
+                feedAudioRef.current.pause();
+                // Cleanup HeyGen avatar
+                if (talkingHeadAvatarRef.current) {
+                    talkingHeadAvatarRef.current?.stop?.();
+                }
+                setAvatarReady(false);
+                setAvatarError(null);
+                // Scroll to top of container when switching feeds
+                const container = document.querySelector('.story-container');
+                if (container) container.scrollTop = 0;
+            };
+
+            useEffect(() => {
+                if (hasStarted && videoRef.current) {
+                    // Initialize Camera and Recorder
+                    // Michel prefers high quality audio without echo cancellation to pick up his own voice from speakers
+                    navigator.mediaDevices.getUserMedia({ 
+                        video: { width: 1280, height: 720 }, 
+                        audio: { 
+                            echoCancellation: false, 
+                            noiseSuppression: false,
+                            autoGainControl: true
+                        } 
+                    })
+                    .then(stream => {
+                        if (videoRef.current) videoRef.current.srcObject = stream;
+                        
+                        const options = { mimeType: 'video/webm;codecs=vp8,opus' };
+                        const recorder = new MediaRecorder(stream, options);
+                        recordedChunksRef.current = [];
+                        recorder.ondataavailable = (e) => {
+                            if (e.data.size > 0) recordedChunksRef.current.push(e.data);
+                        };
+                        recorder.onstop = () => {
+                            const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
+                            const url = URL.createObjectURL(blob);
+                            setRecordedVideoUrl(url);
+                        };
+                        recorderRef.current = recorder;
+                        recorder.start();
+                        setInterviewStartTime(Date.now());
+                    })
+                    .catch(err => console.error("Error accessing camera:", err));
+                } else if (!hasStarted && recorderRef.current) {
+                    // Stop recorder if it exists
+                    try {
+                        recorderRef.current.stop();
+                        const tracks = videoRef.current.srcObject.getTracks();
+                        tracks.forEach(track => track.stop());
+                    } catch(e) {}
+                }
+            }, [hasStarted]);
+
+            // Find the best available voice from our priority list
+            const getBestVoice = useCallback(() => {
+                const voices = synthRef.getVoices();
+                if (!voices.length) return null;
+
+                // Log available voices for debugging
+                console.log('Available voices:', voices.map(v => `${v.name} (${v.lang})`));
+
+                // Try each preferred voice in order
+                for (const preferred of PREFERRED_VOICES) {
+                    const match = voices.find(v =>
+                        v.name.includes(preferred) ||
+                        v.name.toLowerCase().includes(preferred.toLowerCase())
+                    );
+                    if (match) {
+                        console.log('Selected voice:', match.name);
+                        return match;
+                    }
+                }
+
+                // Look for premium/neural voices (often have "Premium" or "Enhanced" in name)
+                const premiumVoice = voices.find(v =>
+                    v.lang.startsWith('en') &&
+                    (v.name.includes('Premium') || v.name.includes('Enhanced') || v.name.includes('Neural'))
+                );
+                if (premiumVoice) {
+                    console.log('Selected premium voice:', premiumVoice.name);
+                    return premiumVoice;
+                }
+
+                // Fallback: find any female-sounding English voice
+                const femaleVoice = voices.find(v =>
+                    v.lang.startsWith('en') &&
+                    (v.name.toLowerCase().includes('female') ||
+                     v.name.toLowerCase().includes('woman'))
+                );
+                if (femaleVoice) {
+                    console.log('Selected female voice:', femaleVoice.name);
+                    return femaleVoice;
+                }
+
+                // Last resort: first English voice or any voice
+                const englishVoice = voices.find(v => v.lang.startsWith('en'));
+                console.log('Selected fallback voice:', englishVoice?.name || voices[0]?.name);
+                return englishVoice || voices[0];
+            }, []);
+
+            const speak = useCallback(async (text, onEnd) => {
+                // Stop any ongoing speech
+                synthRef.cancel();
+
+                setIsAISpeaking(true);
+
+                try {
+                    // Use D-ID to generate talking avatar video
+                    if (talkingHeadAvatarRef.current?.speak) {
+                        const videoUrl = await talkingHeadAvatarRef.current.speak(text);
+
+                        if (videoUrl) {
+                            // Video will play automatically, estimate duration
+                            const wordCount = text.split(' ').length;
+                            const estimatedDuration = Math.max(3000, wordCount * 400);
+
+                            setTimeout(() => {
+                                setIsAISpeaking(false);
+                                if (onEnd) onEnd();
+                            }, estimatedDuration);
+                            return;
+                        }
+                    }
+
+                    throw new Error('D-ID not available');
+
+                } catch (error) {
+                    console.error('D-ID error, falling back to Web Speech:', error);
+
+                    // Fallback to Web Speech API
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    const selectedVoice = getBestVoice();
+                    if (selectedVoice) utterance.voice = selectedVoice;
+                    utterance.pitch = 1.1;
+                    utterance.rate = 0.9;
+
+                    utterance.onend = () => {
+                        setIsAISpeaking(false);
+                        if (onEnd) onEnd();
+                    };
+                    utterance.onerror = () => {
+                        setIsAISpeaking(false);
+                        if (onEnd) onEnd();
+                    };
+
+                    synthRef.speak(utterance);
+                }
+            }, [getBestVoice]);
+
+
+            const startListening = useCallback(() => {
+                if (recognitionRef.current) {
+                    try {
+                        recognitionRef.current.start();
+                    } catch (e) {}
+                }
+            }, []);
+
+            const silenceTimeoutRef = useRef(null);
+
+            const handleSpeechResult = useCallback((transcriptText) => {
+                if (isInterviewOver) return;
+                
+                // Clear any pending response since user spoke
+                if (silenceTimeoutRef.current) {
+                    clearTimeout(silenceTimeoutRef.current);
+                }
+
+                const lowerTranscript = transcriptText.toLowerCase();
+                if (lowerTranscript.trim().length < 3) return;
+                
+                // Add to transcript if not already the last message
+                const timestamp = (Date.now() - interviewStartTime) / 1000;
+                setTranscript(prev => {
+                    const last = prev[prev.length - 1];
+                    if (last && last.sender === 'user' && last.text === transcriptText) return prev;
+                    return [...prev, { sender: 'user', text: transcriptText, startTime: timestamp }];
+                });
+                
+                const wordCount = lowerTranscript.split(' ').length;
+                const topics = {
+                    tech: /tech|code|software|algorithm|ai|data|platform/i.test(lowerTranscript),
+                    money: /money|revenue|pay|profit|business|sustainable|cost/i.test(lowerTranscript),
+                    user: /user|customer|market|people|person|target/i.test(lowerTranscript),
+                    risk: /risk|fail|competition|threat|challenge|mistake/i.test(lowerTranscript)
+                };
+
+                const hasBuzzwords = /platform|ai-powered|disrupting|innovative|revolutionary|game-changer|unique|passionate/i.test(lowerTranscript);
+                
+                if (wordCount > 15 && !hasBuzzwords) {
+                    setSubstanceScore(s => Math.min(s + 10, 100));
+                    setMood('impressed');
+                } else if (hasBuzzwords || wordCount < 8) {
+                    setSubstanceScore(s => Math.max(s - 5, 0));
+                    setMood('thinking');
+                } else {
+                    setMood('neutral');
+                }
+
+                // Mode Detection (only if unknown)
+                if (interviewMode === 'unknown') {
+                    const inventionKeywords = /invented|breakthrough|new technology|patent|scientific|algorithm|discovery|novel/i;
+                    const executionKeywords = /market|competitor|better than|existing|service|platform|marketplace|business/i;
+                    
+                    if (inventionKeywords.test(lowerTranscript) || inventionKeywords.test(newStartupIdea)) {
+                        setInterviewMode('invention');
+                    } else if (executionKeywords.test(lowerTranscript) || executionKeywords.test(newStartupIdea)) {
+                        setInterviewMode('execution');
+                    }
+                }
+
+                setIsAIThinking(true);
+
+                // Stop listening while AI prepares response
+                if (recognitionRef.current) {
+                    try { recognitionRef.current.stop(); } catch(e) {}
+                }
+
+                // Respond after a brief pause (1.5 seconds feels more natural)
+                silenceTimeoutRef.current = setTimeout(() => {
+                    if (isInterviewOver) return;
+
+                    let response;
+                    let nextStep;
+
+                    if (wordCount < 10 || hasBuzzwords) {
+                        nextStep = 'CLARITY';
+                    } else if (interviewMode === 'invention' && Math.random() > 0.3) {
+                        nextStep = 'INVENTION';
+                    } else if (interviewMode === 'execution' && Math.random() > 0.3) {
+                        nextStep = 'EXECUTION';
+                    } else if (topics.money) {
+                        nextStep = 'SUSTAINABILITY';
+                    } else if (topics.user) {
+                        nextStep = 'CUSTOMER';
+                    } else if (topics.risk) {
+                        nextStep = 'AWARENESS';
+                    } else if (topics.tech) {
+                        nextStep = 'VALIDATION';
+                    } else {
+                        const fallbacks = ['PROBLEM', 'CLARITY', 'AWARENESS'];
+                        nextStep = fallbacks[Math.floor(Math.random() * fallbacks.length)];
+                    }
+
+                    const questions = QUESTION_CATEGORIES[nextStep];
+                    const availableQuestions = questions.filter(q => !usedQuestions.includes(q));
+
+                    if (availableQuestions.length === 0) {
+                        response = questions[Math.floor(Math.random() * questions.length)];
+                    } else {
+                        response = availableQuestions[Math.floor(Math.random() * availableQuestions.length)];
+                    }
+
+                    if (wordCount < 6) {
+                        const preciseFillers = [
+                            "Let's be precise here. Can you expand on that?",
+                            "That's a start, but help me understand this more clearly.",
+                            "What evidence supports that statement?",
+                            "I'm looking for the substance. Walk me through that in more detail."
+                        ];
+                        response = preciseFillers[Math.floor(Math.random() * preciseFillers.length)];
+                    }
+
+                    setUsedQuestions(prev => [...prev, response]);
+                    setIsAIThinking(false);
+                    const timestamp = (Date.now() - interviewStartTime) / 1000;
+                    setTranscript(prev => [...prev, { sender: 'ai', text: response, startTime: timestamp }]);
+
+                    speak(response, () => {
+                        setMood('neutral');
+                        // Restart listening after AI finishes speaking
+                        if (!isInterviewOver && recognitionRef.current) {
+                            setTimeout(() => {
+                                try {
+                                    recognitionRef.current.start();
+                                } catch(e) {}
+                            }, 300);
+                        }
+                    });
+                }, 1500);
+            }, [speak, startListening, usedQuestions, isInterviewOver, interviewMode, newStartupIdea]);
+
+            // Initialize speech recognition once
+            useEffect(() => {
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (SpeechRecognition && !recognitionRef.current) {
+                    const rec = new SpeechRecognition();
+                    rec.continuous = true;
+                    rec.interimResults = false;
+                    rec.lang = 'en-US';
+                    recognitionRef.current = rec;
+                }
+            }, []);
+
+            // Set up speech recognition event handlers
+            useEffect(() => {
+                const rec = recognitionRef.current;
+                if (!rec) return;
+
+                const handleStart = () => {
+                    setIsUserSpeaking(true);
+                };
+
+                const handleEnd = () => {
+                    setIsUserSpeaking(false);
+                    // Auto-restart listening if interview is still active
+                    if (hasStarted && !isInterviewOver) {
+                        setTimeout(() => {
+                            if (recognitionRef.current && hasStarted && !isInterviewOver) {
+                                try {
+                                    recognitionRef.current.start();
+                                } catch (e) {
+                                    // Already started, ignore
+                                }
+                            }
+                        }, 500);
+                    }
+                };
+
+                const handleResult = (event) => {
+                    const latestResult = event.results[event.results.length - 1];
+                    if (latestResult.isFinal) {
+                        const text = latestResult[0].transcript;
+                        if (text.trim().length >= 3) {
+                            handleSpeechResult(text);
+                        }
+                    }
+                };
+
+                const handleError = (e) => {
+                    console.log('Speech recognition error:', e.error);
+                    setIsUserSpeaking(false);
+                    // Restart on error if interview is active
+                    if (hasStarted && !isInterviewOver) {
+                        setTimeout(() => {
+                            if (recognitionRef.current && hasStarted && !isInterviewOver) {
+                                try {
+                                    recognitionRef.current.start();
+                                } catch (err) {
+                                    // Already started, ignore
+                                }
+                            }
+                        }, 1000);
+                    }
+                };
+
+                rec.onstart = handleStart;
+                rec.onend = handleEnd;
+                rec.onresult = handleResult;
+                rec.onerror = handleError;
+
+            }, [hasStarted, isInterviewOver, handleSpeechResult]);
+
+            useEffect(() => {
+                if (hasStarted && !isInterviewOver) {
+                    const timer = setInterval(() => {
+                        setTimeLeft(p => {
+                            if (p <= 1) {
+                                setIsInterviewOver(true);
+                                return 0;
+                            }
+                            return p - 1;
+                        });
+                    }, 1000);
+                    return () => clearInterval(timer);
+                }
+            }, [hasStarted, isInterviewOver]);
+
+            useEffect(() => {
+                if (isInterviewOver) {
+                    if (recognitionRef.current) {
+                        try {
+                            recognitionRef.current.stop();
+                        } catch (e) {}
+                    }
+                    if (recorderRef.current && recorderRef.current.state === "recording") {
+                        try {
+                            recorderRef.current.stop();
+                            const tracks = videoRef.current.srcObject.getTracks();
+                            tracks.forEach(track => track.stop());
+                        } catch (e) {}
+                    }
+                    const closing = "Our time has concluded. Thank you for sharing your idea. These sessions are designed to reveal clarity and substance, and I hope our discussion has been useful for your reflection. Goodbye.";
+                    speak(closing, () => {
+                        // Cleanup HeyGen avatar after closing statement
+                        if (talkingHeadAvatarRef.current) {
+                            talkingHeadAvatarRef.current?.stop?.();
+                        }
+                    });
+                }
+            }, [isInterviewOver, speak]);
+
+            const startInterview = () => {
+                setHasStarted(true);
+                const intro = newStartupName 
+                    ? `Hello ${userName}, and welcome to Scoop A.I. I’m Michel. I see you’re building ${newStartupName}, which aims to solve ${newStartupIdea}. Let’s see if there’s any substance here. You have two minutes. Explain your value proposition without the fluff.`
+                    : `Hello ${userName}, and welcome to Scoop A.I. I’m Michel, your AI interviewer. This interview is designed to test clarity and substance. You have two minutes. Answer each question thoughtfully — make them count.`;
+                setTranscript([{ sender: 'ai', text: intro, startTime: 0 }]);
+                speak(intro, startListening);
+            };
+
+            const publishInterview = () => {
+                const newStory = {
+                    id: Date.now(),
+                    title: newStartupIdea,
+                    startup: newStartupName,
+                    scoops: 0,
+                    category: "New Entry",
+                    color: "from-cyan-900/40",
+                    image: "https://images.unsplash.com/photo-1551434678-e076c223a692?w=800&q=80",
+                    videoUrl: recordedVideoUrl,
+                    transcript: transcript
+                };
+                setStories(prev => [newStory, ...prev]);
+                toggleFeed('upcoming');
+            };
+
+            return (
+                <div className="h-screen w-screen bg-slate-950 flex flex-col relative overflow-hidden text-slate-400">
+                    <div className="scanline"></div>
+                    
+                    <nav className="h-14 md:h-16 border-b border-white/5 flex items-center justify-between px-4 md:px-8 absolute top-0 left-0 w-full z-[100] bg-gradient-to-b from-slate-950/90 to-transparent backdrop-blur-sm">
+                        <div className="flex items-center space-x-4 md:space-x-12">
+                            <div className="text-base md:text-xl font-bold tracking-[0.2em] md:tracking-[0.4em] text-white">SCOOP AI</div>
+                            <div className="flex space-x-3 md:space-x-8">
+                                <button
+                                    onClick={() => toggleFeed('popular')}
+                                    className={`nav-link text-[8px] md:text-[10px] font-bold tracking-[0.1em] md:tracking-[0.2em] uppercase ${view === 'feed' && feedType === 'popular' ? 'active text-cyan-500' : 'text-slate-500 hover:text-slate-300'}`}
+                                >
+                                    Popular
+                                </button>
+                                <button
+                                    onClick={() => toggleFeed('upcoming')}
+                                    className={`nav-link text-[8px] md:text-[10px] font-bold tracking-[0.1em] md:tracking-[0.2em] uppercase ${view === 'feed' && feedType === 'upcoming' ? 'active text-cyan-500' : 'text-slate-500 hover:text-slate-300'}`}
+                                >
+                                    Upcoming
+                                </button>
+                                <button
+                                    onClick={() => toggleView('interview')}
+                                    className={`nav-link text-[8px] md:text-[10px] font-bold tracking-[0.1em] md:tracking-[0.2em] uppercase ${view === 'interview' ? 'active text-cyan-500' : 'text-slate-500 hover:text-slate-300'}`}
+                                >
+                                    Interview
+                                </button>
+                            </div>
+                        </div>
+                        <div className="flex items-center space-x-3 md:space-x-6">
+                            <button
+                                onClick={() => setShowQRCode(true)}
+                                className="flex items-center space-x-1 md:space-x-2 text-slate-500 hover:text-cyan-400 transition-colors group"
+                            >
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+                                </svg>
+                                <span className="hidden md:inline text-[8px] tracking-[0.3em] uppercase font-bold">QR_CODE</span>
+                            </button>
+                            <div className="hidden md:block text-[8px] tracking-[0.3em] text-slate-400 uppercase font-bold">
+                                User // Anonymous_01
+                            </div>
+                        </div>
+                    </nav>
+
+                    <main className="h-full w-full relative overflow-hidden">
+                        {view === 'feed' ? (
+                            <div className="story-container">
+                                {displayStories.map(story => (
+                                    <div key={story.id} data-id={story.id} className="story-card w-full h-full flex flex-col md:flex-row relative overflow-hidden group">
+                                        {/* Left Side: Avatar & Transcript */}
+                                        <div className="w-full md:w-1/2 h-1/2 md:h-full bg-slate-950 flex flex-col items-center justify-center p-4 md:p-12 relative border-b md:border-b-0 md:border-r border-white/5">
+                                            {/* Startup Name - Bottom Left */}
+                                            <div className="absolute bottom-4 md:bottom-12 left-4 md:left-12 z-20">
+                                                <div className="text-[8px] md:text-[10px] text-cyan-500 font-bold tracking-[0.2em] md:tracking-[0.4em] uppercase font-mono opacity-60">
+                                                    CASE_FILE // {story.startup.toUpperCase()}
+                                                </div>
+                                            </div>
+
+                                            {/* Avatar for Feed View */}
+                                            <div className="mb-4 md:mb-8 transform scale-75 md:scale-100">
+                                                <TalkingHeadAvatar
+                                                    ref={playingId === story.id ? talkingHeadAvatarRef : null}
+                                                    isAISpeaking={playingId === story.id && feedAISpeaking}
+                                                    isUserSpeaking={false}
+                                                    isAIThinking={false}
+                                                    onReady={() => setAvatarReady(true)}
+                                                    onError={(err) => setAvatarError(err)}
+                                                />
+                                            </div>
+
+                                            {/* Transcript Area */}
+                                            <div className="w-full max-w-md space-y-3 md:space-y-6 px-2 md:px-0">
+                                                {showTranscripts && (
+                                                    <div className="space-y-2 md:space-y-4 font-mono text-[9px] md:text-[11px] max-h-24 md:max-h-48 overflow-y-auto pr-2 md:pr-4 scrollbar-hide animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                                        {story.transcript ? (
+                                                            story.transcript.slice(-4).map((msg, i) => (
+                                                                <div key={i} className={`flex flex-col space-y-1 ${msg.sender === 'ai' ? 'items-start' : 'items-end'}`}>
+                                                                    <span className="text-[7px] md:text-[8px] font-bold opacity-30 uppercase">{msg.sender === 'ai' ? 'Michel' : 'Subject'}</span>
+                                                                    <div className={`px-2 md:px-4 py-1 md:py-2 rounded-sm max-w-[90%] ${msg.sender === 'ai' ? 'bg-cyan-900/10 text-cyan-400 border-l-2 border-cyan-500/50 text-left' : 'bg-slate-900/30 text-slate-300 border-r-2 border-slate-700/50 text-right'}`}>
+                                                                        {msg.text}
+                                                                    </div>
+                                                                </div>
+                                                            ))
+                                                        ) : null}
+                                                    </div>
+                                                )}
+
+                                                <div className="flex items-center justify-between pt-4 md:pt-8 border-t border-white/5">
+                                                    <div className="flex space-x-3 md:space-x-6">
+                                                        <div
+                                                            onClick={() => playSession(story)}
+                                                            className={`w-10 h-10 md:w-14 md:h-14 rounded-full border flex items-center justify-center transition-all cursor-pointer ${playingId === story.id ? 'border-cyan-500 bg-cyan-500/20 shadow-[0_0_20px_rgba(6,182,212,0.4)]' : 'border-white/20 hover:border-white/40 bg-white/5'}`}
+                                                        >
+                                                            {playingId === story.id ? (
+                                                                <div className="flex space-x-1">
+                                                                    <div className="w-1 h-3 md:h-4 bg-cyan-500 animate-pulse"></div>
+                                                                    <div className="w-1 h-3 md:h-4 bg-cyan-500 animate-pulse [animation-delay:0.2s]"></div>
+                                                                </div>
+                                                            ) : (
+                                                                <svg className="w-4 h-4 md:w-6 md:h-6 text-white fill-current ml-0.5" viewBox="0 0 24 24">
+                                                                    <path d="M8 5v14l11-7z" />
+                                                                </svg>
+                                                            )}
+                                                        </div>
+
+                                                        <div
+                                                            onClick={() => setShowTranscripts(!showTranscripts)}
+                                                            className={`w-10 h-10 md:w-14 md:h-14 rounded-full border flex flex-col items-center justify-center transition-all cursor-pointer ${showTranscripts ? 'border-cyan-500 bg-cyan-500/20 text-cyan-400' : 'border-white/10 hover:border-white/30 bg-white/5 text-white/40'}`}
+                                                        >
+                                                            <svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 5h12M9 11h12M3 17h12" />
+                                                            </svg>
+                                                            <span className="text-[6px] md:text-[7px] font-bold uppercase tracking-tighter mt-0.5 md:mt-1">Text</span>
+                                                        </div>
+
+                                                        <button
+                                                            onClick={() => handleScoop(story.id)}
+                                                            className={`flex flex-col items-center justify-center transition-all duration-300 ${scoopedIds.has(story.id) ? 'text-cyan-400' : 'text-white/40 hover:text-white'}`}
+                                                        >
+                                                            <div className={`w-10 h-10 md:w-14 md:h-14 rounded-full border flex items-center justify-center transition-all ${scoopedIds.has(story.id) ? 'border-cyan-500 bg-cyan-500/20' : 'border-white/10 bg-white/5'}`}>
+                                                                <svg className="w-4 h-4 md:w-5 md:h-5" fill="currentColor" viewBox="0 0 24 24">
+                                                                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                                                                </svg>
+                                                            </div>
+                                                            <span className="text-[8px] md:text-[10px] font-bold mt-1">{story.scoops}</span>
+                                                        </button>
+                                                    </div>
+
+                                                    <div className="text-right">
+                                                        <div className="text-[7px] md:text-[8px] tracking-[0.1em] md:tracking-[0.2em] text-white/40 uppercase mb-1 font-bold">Intellect Score</div>
+                                                        <div className="text-xl md:text-2xl font-bold text-cyan-400 font-mono">{70 + (story.id % 25)}%</div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Right Side: Subject Video/Image */}
+                                        <div className="w-full md:w-1/2 h-1/2 md:h-full relative bg-black overflow-hidden">
+                                            {story.videoUrl ? (
+                                                <video
+                                                    id={`video-${story.id}`}
+                                                    src={story.videoUrl}
+                                                    autoPlay
+                                                    loop
+                                                    muted
+                                                    playsInline 
+                                                    className="w-full h-full object-cover opacity-80"
+                                                />
+                                            ) : (
+                                                <img src={story.image} className="w-full h-full object-cover opacity-60 transition-transform duration-700 group-hover:scale-105" alt={story.title} />
+                                            )}
+                                            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent"></div>
+
+                                            {/* Labels on Video Side */}
+                                            <div className="absolute bottom-4 md:bottom-12 left-4 md:left-12 z-20 text-left">
+                                                <div className="flex items-center justify-start space-x-2 md:space-x-3 mb-1 md:mb-2">
+                                                    <span className="px-2 md:px-3 py-0.5 md:py-1 bg-cyan-600/30 backdrop-blur-md border border-cyan-500/30 text-[8px] md:text-[10px] text-cyan-400 font-bold tracking-wider md:tracking-widest uppercase rounded-sm">
+                                                        {story.category}
+                                                    </span>
+                                                </div>
+                                                <h2 className="text-xl md:text-5xl font-bold text-white tracking-tighter leading-none mb-1 md:mb-2">
+                                                    {story.title}
+                                                </h2>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="h-full w-full flex relative overflow-hidden">
+                                {!hasStarted ? (
+                                    <div className="flex flex-col items-center justify-center w-full space-y-6 md:space-y-12 z-50 px-4 pt-16 md:pt-0 overflow-y-auto">
+                                        <div className="text-center space-y-2 md:space-y-4">
+                                            <div className="text-[8px] md:text-[10px] tracking-[0.4em] md:tracking-[0.8em] text-cyan-500 font-bold uppercase">Scoop AI</div>
+                                            <h2 className="text-xl md:text-3xl font-bold text-white tracking-tight">Start your interview</h2>
+                                        </div>
+
+                                        <div className="w-full max-w-md space-y-4 md:space-y-6 px-4 md:px-0">
+                                            <div className="space-y-1 md:space-y-2">
+                                                <label className="text-[8px] md:text-[9px] uppercase tracking-[0.2em] md:tracking-[0.4em] text-slate-500 font-bold ml-1">Your Name</label>
+                                                <input
+                                                    type="text"
+                                                    value={userName}
+                                                    onChange={(e) => setUserName(e.target.value)}
+                                                    placeholder="e.g. Alex Graham"
+                                                    className="w-full bg-slate-900/50 border border-slate-800 px-4 md:px-6 py-3 md:py-4 text-white placeholder:text-slate-700 focus:outline-none focus:border-cyan-600 transition-colors font-mono text-sm"
+                                                />
+                                            </div>
+                                            <div className="space-y-1 md:space-y-2">
+                                                <label className="text-[8px] md:text-[9px] uppercase tracking-[0.2em] md:tracking-[0.4em] text-slate-500 font-bold ml-1">Startup Name</label>
+                                                <input 
+                                                    type="text"
+                                                    value={newStartupName}
+                                                    onChange={(e) => setNewStartupName(e.target.value)}
+                                                    placeholder="e.g. Acme AI"
+                                                    className="w-full bg-slate-900/50 border border-slate-800 px-4 md:px-6 py-3 md:py-4 text-white placeholder:text-slate-700 focus:outline-none focus:border-cyan-600 transition-colors font-mono text-sm"
+                                                />
+                                            </div>
+                                            <div className="space-y-1 md:space-y-2">
+                                                <label className="text-[8px] md:text-[9px] uppercase tracking-[0.2em] md:tracking-[0.4em] text-slate-500 font-bold ml-1">The Core Idea</label>
+                                                <input
+                                                    type="text"
+                                                    value={newStartupIdea}
+                                                    onChange={(e) => setNewStartupIdea(e.target.value)}
+                                                    placeholder="e.g. Decentralized energy for rural areas"
+                                                    className="w-full bg-slate-900/50 border border-slate-800 px-4 md:px-6 py-3 md:py-4 text-white placeholder:text-slate-700 focus:outline-none focus:border-cyan-600 transition-colors font-mono text-sm"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <button
+                                            onClick={startInterview}
+                                            disabled={!userName || !newStartupName || !newStartupIdea}
+                                            className="group relative px-8 md:px-16 py-4 md:py-8 border border-slate-800 hover:border-cyan-600 disabled:opacity-30 disabled:hover:border-slate-800 transition-all duration-500 overflow-hidden bg-slate-950"
+                                        >
+                                            <div className="absolute inset-0 bg-cyan-600/5 group-hover:bg-cyan-600/10 transition-colors"></div>
+                                            <span className="relative z-10 text-slate-200 font-bold text-sm md:text-base tracking-[0.2em] md:tracking-[0.4em] group-hover:text-cyan-600 transition-colors">START SESSION</span>
+                                        </button>
+
+                                        <div className="max-w-xs text-center pb-4 md:pb-0">
+                                            <p className="text-[7px] md:text-[8px] text-slate-600 uppercase tracking-wider md:tracking-widest leading-loose">
+                                                Avoid the fluff. Michel is unimpressed by buzzwords.
+                                            </p>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="flex flex-col md:flex-row w-full h-full">
+                                        {/* Left Panel: AI Interviewer */}
+                                        <div className="w-full md:w-1/2 h-1/2 md:h-full flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-slate-900 px-4 md:px-8 relative bg-slate-950">
+                                            {/* Case File Label - Bottom Left */}
+                                            <div className="absolute bottom-4 md:bottom-12 left-4 md:left-12 z-20">
+                                                <div className="text-[8px] md:text-[10px] text-cyan-500 font-bold tracking-[0.2em] md:tracking-[0.4em] uppercase font-mono opacity-60">
+                                                    CASE_FILE // {newStartupName.toUpperCase() || 'NEW_ENTRY'}
+                                                </div>
+                                            </div>
+
+                                            {/* Text Toggle - Bottom Right */}
+                                            {!isInterviewOver && (
+                                                <button
+                                                    onClick={() => setShowTranscripts(!showTranscripts)}
+                                                    className={`absolute bottom-4 md:bottom-12 right-4 md:right-12 w-10 h-10 md:w-12 md:h-12 rounded-full border flex flex-col items-center justify-center transition-all z-20 ${showTranscripts ? 'border-cyan-500 bg-cyan-500/20 text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.3)]' : 'border-white/10 hover:border-white/30 bg-white/5 text-white/40'}`}
+                                                >
+                                                    <svg className="w-3 h-3 md:w-4 md:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 5h12M9 11h12M3 17h12" />
+                                                    </svg>
+                                                    <span className="text-[5px] md:text-[6px] font-bold uppercase tracking-tighter mt-0.5">Text</span>
+                                                </button>
+                                            )}
+
+                                            <div className="absolute top-16 md:top-8 left-4 md:left-8 z-50">
+                                                <div className={`font-mono text-xl md:text-2xl font-bold ${timeLeft < 30 ? 'text-red-500 animate-pulse' : 'text-cyan-500/50'}`}>
+                                                    {formatTime(timeLeft)}
+                                                </div>
+                                                <div className="text-[7px] md:text-[8px] tracking-[0.2em] md:tracking-[0.3em] text-slate-600 uppercase font-bold mt-1">Time Remaining</div>
+
+                                                {isUserSpeaking && (
+                                                    <div className="flex items-center space-x-2 mt-2 md:mt-4">
+                                                        <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></div>
+                                                        <span className="text-[7px] md:text-[8px] tracking-[0.1em] md:tracking-[0.2em] text-green-500 font-bold uppercase">Listening</span>
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                            <div className="absolute top-14 md:top-0 left-0 w-full h-1 bg-slate-900 overflow-hidden">
+                                                <div
+                                                    className={`h-full transition-all duration-1000 ${timeLeft < 60 ? 'bg-orange-600' : 'bg-cyan-700'}`}
+                                                    style={{ width: `${(timeLeft / 120) * 100}%` }}
+                                                ></div>
+                                            </div>
+
+                                            {/* Avatar for Interview View */}
+                                            <div className="mb-4 md:mb-8 transform scale-75 md:scale-100">
+                                                <TalkingHeadAvatar
+                                                    ref={talkingHeadAvatarRef}
+                                                    isAISpeaking={isAISpeaking}
+                                                    isUserSpeaking={isUserSpeaking}
+                                                    isAIThinking={isAIThinking}
+                                                    onReady={() => setAvatarReady(true)}
+                                                    onError={(err) => setAvatarError(err)}
+                                                />
+                                            </div>
+
+                                            <div className="w-full flex flex-col items-center justify-center space-y-2 md:space-y-4 px-4 md:px-0">
+                                                {isInterviewOver ? (
+                                                    <div className="flex flex-col items-center space-y-3 md:space-y-6 w-full max-w-md">
+                                                        <div className="text-[8px] md:text-[10px] uppercase tracking-[0.3em] md:tracking-[0.5em] text-cyan-500 font-bold animate-pulse text-center">Session Terminated</div>
+
+                                                        {/* Recording Preview - Hidden on mobile to save space */}
+                                                        {recordedVideoUrl && (
+                                                            <div className="hidden md:block w-full space-y-3">
+                                                                <div className="text-[8px] uppercase tracking-[0.3em] text-slate-500 font-bold">Recording Preview</div>
+                                                                <video
+                                                                    src={recordedVideoUrl}
+                                                                    controls
+                                                                    className="w-full h-32 object-cover rounded border border-slate-800"
+                                                                />
+                                                            </div>
+                                                        )}
+
+                                                        {/* Final Score */}
+                                                        <div className="text-center space-y-1 md:space-y-2">
+                                                            <div className="text-[7px] md:text-[8px] uppercase tracking-[0.2em] md:tracking-[0.3em] text-slate-500 font-bold">Final Substance Score</div>
+                                                            <div className="text-3xl md:text-4xl font-bold text-cyan-400 font-mono">{substanceScore}%</div>
+                                                        </div>
+
+                                                        <button
+                                                            onClick={publishInterview}
+                                                            className="px-8 md:px-12 py-3 md:py-4 bg-cyan-600 text-white text-[9px] md:text-[10px] font-bold tracking-[0.2em] md:tracking-[0.4em] uppercase hover:bg-cyan-500 transition-all shadow-[0_0_20px_rgba(6,182,212,0.3)]"
+                                                        >
+                                                            Publish to Feed
+                                                        </button>
+
+                                                        <p className="text-[7px] md:text-[8px] text-slate-600 text-center max-w-xs">
+                                                            Your interview will appear in the Upcoming feed for others to view and scoop.
+                                                        </p>
+                                                    </div>
+                                                ) : (
+                                                    <>
+                                                        {isUserSpeaking && (
+                                                            <div className="flex space-x-2 md:space-x-3 items-center">
+                                                                <div className="w-1.5 h-1.5 md:w-2 md:h-2 rounded-full bg-green-600 animate-ping"></div>
+                                                                <span className="text-[8px] md:text-[10px] uppercase tracking-[0.3em] md:tracking-[0.5em] text-green-600 font-bold">Listening</span>
+                                                            </div>
+                                                        )}
+                                                        {isAIThinking && (
+                                                            <div className="text-[8px] md:text-[10px] uppercase tracking-[0.3em] md:tracking-[0.5em] text-purple-500 font-bold animate-pulse">Analyzing Substance</div>
+                                                        )}
+                                                    </>
+                                                )}
+                                            </div>
+
+                                            {/* Transcript Display */}
+                                            {!isInterviewOver && showTranscripts && (
+                                                <div className="w-full max-w-sm mb-4 md:mb-8 space-y-2 md:space-y-3 font-mono text-[8px] md:text-[10px] max-h-24 md:max-h-40 overflow-y-auto scrollbar-hide animate-in fade-in slide-in-from-bottom-4 duration-500 px-4 md:px-0">
+                                                    {transcript.slice(-3).map((msg, i) => (
+                                                        <div key={i} className={`flex flex-col space-y-1 ${msg.sender === 'ai' ? 'items-start' : 'items-end'}`}>
+                                                            <span className="text-[6px] md:text-[7px] font-bold opacity-30 uppercase">{msg.sender === 'ai' ? 'Michel' : 'Subject'}</span>
+                                                            <div className={`px-2 md:px-3 py-1 md:py-1.5 rounded-sm max-w-[90%] ${msg.sender === 'ai' ? 'bg-cyan-900/10 text-cyan-400 border-l border-cyan-500/50 text-left' : 'bg-slate-900/30 text-slate-300 border-r border-slate-700/50 text-right'}`}>
+                                                                {msg.text}
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+
+                                            {!isInterviewOver && (
+                                                <div className="w-full max-w-sm space-y-2 md:space-y-3 px-4 md:px-0">
+                                                    <div className="flex justify-between items-end">
+                                                        <span className="text-[7px] md:text-[9px] uppercase tracking-[0.2em] md:tracking-[0.4em] font-bold text-slate-600">Substance Indicator</span>
+                                                        <span className="text-[8px] md:text-[9px] font-bold text-slate-500">{substanceScore}%</span>
+                                                    </div>
+                                                    <div className="h-1 w-full bg-slate-900 rounded-full overflow-hidden">
+                                                        <div 
+                                                            className="h-full transition-all duration-1000 bg-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]"
+                                                            style={{ width: `${substanceScore}%` }}
+                                                        ></div>
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            <div className="mt-6 md:mt-12 text-[7px] md:text-[8px] uppercase tracking-[0.3em] md:tracking-[0.5em] text-slate-800 font-bold">
+                                                {isInterviewOver ? 'Evaluation Complete' : 'Intellectual Exactness'}
+                                            </div>
+                                        </div>
+
+                                        {/* Right Panel: Subject Video */}
+                                        <div className="w-full md:w-1/2 h-1/2 md:h-full bg-black relative flex items-center justify-center overflow-hidden">
+                                            {isInterviewOver && recordedVideoUrl ? (
+                                                <video
+                                                    src={recordedVideoUrl}
+                                                    autoPlay
+                                                    loop
+                                                    muted
+                                                    playsInline
+                                                    className="h-full w-full object-cover opacity-80"
+                                                />
+                                            ) : (
+                                                <video
+                                                    ref={videoRef}
+                                                    autoPlay
+                                                    playsInline
+                                                    muted
+                                                    className="h-full w-full object-cover opacity-80"
+                                                />
+                                            )}
+                                            <div className="absolute inset-0 border-[10px] md:border-[20px] border-black/20 pointer-events-none"></div>
+                                            <div className="absolute top-4 md:top-8 right-4 md:right-8 flex items-center space-x-1 md:space-x-2">
+                                                <div className={`w-1.5 h-1.5 md:w-2 md:h-2 rounded-full ${isInterviewOver ? 'bg-green-600' : 'bg-cyan-600 animate-pulse'}`}></div>
+                                                <span className={`text-[8px] md:text-[10px] uppercase tracking-[0.2em] md:tracking-[0.4em] font-bold ${isInterviewOver ? 'text-green-600' : 'text-cyan-600'}`}>
+                                                    {isInterviewOver ? 'RECORDED' : 'LIVE'}
+                                                </span>
+                                            </div>
+
+                                            {/* Startup Title - Bottom Left */}
+                                            <div className="absolute bottom-4 md:bottom-8 left-4 md:left-8 z-20 text-left">
+                                                <h2 className="text-lg md:text-3xl font-bold text-white tracking-tighter leading-none">
+                                                    {newStartupIdea}
+                                                </h2>
+                                            </div>
+
+                                            <div className="hidden md:block absolute bottom-8 right-8 text-right">
+                                                <div className="text-[8px] uppercase tracking-[0.2em] text-slate-500">Analysis: ACTIVE</div>
+                                                <div className="text-[8px] uppercase tracking-[0.2em] text-slate-500">Substance: LOCKED</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </main>
+
+                    <div className="hidden md:block absolute bottom-8 left-8 text-[8px] uppercase tracking-[0.3em] text-slate-800 font-bold pointer-events-none z-50">Michel System // Precision v2.0</div>
+                    <div className="hidden md:block absolute bottom-8 right-8 text-[8px] uppercase tracking-[0.3em] text-slate-800 font-bold pointer-events-none z-50">Status: ENCRYPTED</div>
+
+                    {showQRCode && (
+                        <div
+                            className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/90 backdrop-blur-xl animate-in fade-in duration-300 p-4"
+                            onClick={() => setShowQRCode(false)}
+                        >
+                            <div
+                                className="glass-panel p-6 md:p-12 flex flex-col items-center space-y-4 md:space-y-8 max-w-sm w-full border border-cyan-500/30 shadow-[0_0_50px_rgba(6,182,212,0.2)]"
+                                onClick={e => e.stopPropagation()}
+                            >
+                                <div className="text-center space-y-1 md:space-y-2">
+                                    <div className="text-[8px] md:text-[10px] tracking-[0.4em] md:tracking-[0.8em] text-cyan-500 font-bold uppercase">Share Project</div>
+                                    <h2 className="text-lg md:text-xl font-bold text-white tracking-tight font-mono">SCAN_IDENTITY</h2>
+                                </div>
+
+                                <div className="p-3 md:p-4 bg-white rounded-lg shadow-[0_0_20px_rgba(255,255,255,0.1)]">
+                                    <img
+                                        src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(window.location.href)}&color=020617&bgcolor=ffffff`}
+                                        alt="QR Code"
+                                        className="w-36 h-36 md:w-48 md:h-48"
+                                    />
+                                </div>
+
+                                <div className="text-center space-y-4 w-full">
+                                    <div className="text-[9px] text-slate-500 font-mono break-all opacity-60">
+                                        {window.location.href}
+                                    </div>
+                                    <button 
+                                        onClick={() => setShowQRCode(false)}
+                                        className="w-full py-3 border border-slate-800 hover:border-cyan-600 transition-colors text-[10px] uppercase tracking-[0.4em] font-bold text-slate-400 hover:text-white"
+                                    >
+                                        Close_Panel
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "scoop-ai-prototype",
+  "version": "1.0.0",
+  "description": "Scoop AI - Startup Pitch Interrogator",
+  "main": "index.html",
+  "scripts": {
+    "start": "serve .",
+    "build": "echo 'No build step required for static site'"
+  },
+  "dependencies": {
+    "serve": "^14.2.1"
+  }
+}
