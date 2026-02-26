@@ -13,7 +13,7 @@
     <script>
         window.ELEVENLABS_API_KEY = 'sk_072509962e7bccee5740f33deafb7b8ecda5c75b1c6eabef';
         window.ELEVENLABS_VOICE_ID = '21m00Tcm4TlvDq8ikWAM';
-        window.DID_API_KEY = 'eHA3Z2p3eDJoOEBwcml2YXRlcmVsYXkuYXBwbGVpZC5jb20:KgPHPXLZ2kgk8x6uUsntg';
+        window.HEYGEN_API_KEY = 'eab1ea54e75d4f03b44c7484d16b9573';
     </script>
 
     <style>
@@ -218,212 +218,101 @@
             ]
         };
 
-        // D-ID Avatar Component - Real AI-Generated Talking Head
+        // Animated Avatar Component - CSS-based interactive avatar
         const TalkingHeadAvatar = forwardRef(({ isAISpeaking, isUserSpeaking, isAIThinking, onReady, onError }, ref) => {
-            const videoRef = useRef(null);
-            const [videoUrl, setVideoUrl] = useState(null);
-            const [isGenerating, setIsGenerating] = useState(false);
             const [isReady, setIsReady] = useState(false);
-            const [error, setError] = useState(null);
 
-            // Professional presenter image for D-ID
-            const PRESENTER_IMAGE = "https://create-images-results.d-id.com/DefaultPresenters/Noelle_f/image.jpeg";
+            // Female presenter image (professional headshot)
+            const PRESENTER_IMAGE = "https://images.pexels.com/photos/3796217/pexels-photo-3796217.jpeg?auto=compress&cs=tinysrgb&w=400&h=400&fit=crop";
 
             useEffect(() => {
                 setIsReady(true);
                 onReady?.();
             }, [onReady]);
 
-            // Play/pause video based on speaking state
-            useEffect(() => {
-                if (videoRef.current && videoUrl) {
-                    if (isAISpeaking) {
-                        videoRef.current.play().catch(() => {});
-                    } else {
-                        // Don't pause - let video finish naturally
-                    }
-                }
-            }, [isAISpeaking, videoUrl]);
-
-            // Create D-ID talk and get video
-            const generateTalkingVideo = async (text) => {
-                setIsGenerating(true);
-
-                try {
-                    // Create talk request
-                    const createResponse = await fetch('https://api.d-id.com/talks', {
-                        method: 'POST',
-                        headers: {
-                            'Authorization': `Basic ${window.DID_API_KEY}`,
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({
-                            source_url: PRESENTER_IMAGE,
-                            script: {
-                                type: 'text',
-                                input: text,
-                                provider: {
-                                    type: 'microsoft',
-                                    voice_id: 'en-US-JennyNeural'
-                                }
-                            },
-                            config: {
-                                fluent: true,
-                                pad_audio: 0.5
-                            }
-                        })
-                    });
-
-                    if (!createResponse.ok) {
-                        throw new Error('Failed to create D-ID talk');
-                    }
-
-                    const createData = await createResponse.json();
-                    const talkId = createData.id;
-
-                    // Poll for completion
-                    let resultUrl = null;
-                    let attempts = 0;
-                    const maxAttempts = 30;
-
-                    while (!resultUrl && attempts < maxAttempts) {
-                        await new Promise(r => setTimeout(r, 1000));
-
-                        const statusResponse = await fetch(`https://api.d-id.com/talks/${talkId}`, {
-                            headers: {
-                                'Authorization': `Basic ${window.DID_API_KEY}`
-                            }
-                        });
-
-                        const statusData = await statusResponse.json();
-
-                        if (statusData.status === 'done') {
-                            resultUrl = statusData.result_url;
-                        } else if (statusData.status === 'error') {
-                            throw new Error('D-ID processing failed');
-                        }
-
-                        attempts++;
-                    }
-
-                    if (resultUrl) {
-                        setVideoUrl(resultUrl);
-                        setIsGenerating(false);
-                        return resultUrl;
-                    }
-
-                    throw new Error('Timeout waiting for D-ID video');
-
-                } catch (err) {
-                    console.error('D-ID error:', err);
-                    setIsGenerating(false);
-                    setError('Failed to generate video');
-                    setTimeout(() => setError(null), 5000);
-                    return null;
-                }
+            // Simple speak function - just returns immediately (animation handled by CSS)
+            const speak = async (text) => {
+                // Animation is handled by isAISpeaking prop
+                // Return estimated duration based on text length
+                const wordCount = text.split(' ').length;
+                const duration = Math.max(2000, wordCount * 350);
+                return new Promise(resolve => setTimeout(() => resolve(true), duration));
             };
 
             // Expose methods via ref
             useImperativeHandle(ref, () => ({
-                speak: generateTalkingVideo,
-                stopTalking: () => {
-                    if (videoRef.current) {
-                        videoRef.current.pause();
-                    }
-                },
+                speak,
+                stopTalking: () => {},
                 stop: () => {},
-                isReady: () => isReady && !isGenerating
-            }), [isReady, isGenerating]);
+                isReady: () => isReady
+            }), [isReady]);
 
             return (
                 <div className="relative w-72 h-72 flex items-center justify-center">
                     {/* Ambient glow */}
-                    <div className={"absolute -inset-16 rounded-full transition-all duration-700 blur-3xl " + (
-                        isAISpeaking ? 'bg-cyan-500/40 opacity-100' :
-                        isUserSpeaking ? 'bg-green-500/25 opacity-90' :
-                        isAIThinking ? 'bg-purple-500/30 opacity-95' : 'bg-cyan-900/15 opacity-60'
+                    <div className={"absolute -inset-16 rounded-full transition-all duration-500 blur-3xl " + (
+                        isAISpeaking ? 'bg-cyan-500/50 opacity-100 scale-110' :
+                        isUserSpeaking ? 'bg-green-500/30 opacity-90' :
+                        isAIThinking ? 'bg-purple-500/40 opacity-100 animate-pulse' : 'bg-cyan-900/20 opacity-60'
                     )}></div>
 
-                    {/* Audio rings when speaking */}
+                    {/* Audio wave rings when speaking */}
                     {isAISpeaking && (
                         <>
-                            <div className="absolute rounded-full border border-cyan-500/40 animate-pulse" style={{ width: '240px', height: '240px' }}></div>
-                            <div className="absolute rounded-full border border-cyan-400/20 animate-pulse" style={{ width: '260px', height: '260px', animationDelay: '0.3s' }}></div>
+                            <div className="absolute rounded-full border-2 border-cyan-400/60 animate-ping" style={{ width: '230px', height: '230px', animationDuration: '1s' }}></div>
+                            <div className="absolute rounded-full border border-cyan-500/40 animate-ping" style={{ width: '250px', height: '250px', animationDuration: '1.5s' }}></div>
+                            <div className="absolute rounded-full border border-cyan-300/20 animate-ping" style={{ width: '270px', height: '270px', animationDuration: '2s' }}></div>
                         </>
                     )}
 
                     {/* Main avatar container */}
                     <div className={"relative w-56 h-56 rounded-full overflow-hidden transition-all duration-300 " + (
-                        isAISpeaking ? 'ring-4 ring-cyan-500/50 shadow-[0_0_40px_rgba(6,182,212,0.4)]' :
-                        isAIThinking || isGenerating ? 'ring-4 ring-purple-500/40 shadow-[0_0_30px_rgba(168,85,247,0.3)]' :
-                        'ring-2 ring-white/10 shadow-[0_0_60px_rgba(0,0,0,0.5)]'
+                        isAISpeaking ? 'ring-4 ring-cyan-400/70 shadow-[0_0_60px_rgba(6,182,212,0.5)] scale-105' :
+                        isAIThinking ? 'ring-4 ring-purple-500/50 shadow-[0_0_40px_rgba(168,85,247,0.4)]' :
+                        'ring-2 ring-white/10 shadow-[0_0_30px_rgba(0,0,0,0.5)]'
                     )}>
-                        {/* Idle image */}
+                        {/* Presenter image with speaking animation */}
                         <img
                             src={PRESENTER_IMAGE}
-                            alt="Michel - AI Interviewer"
-                            className={"absolute inset-0 w-full h-full object-cover transition-opacity duration-300 " + (
-                                (isAISpeaking && videoUrl) ? 'opacity-0' : 'opacity-100'
+                            alt="AI Interviewer"
+                            className={"w-full h-full object-cover transition-all duration-300 " + (
+                                isAISpeaking ? 'scale-105 brightness-110' : 'scale-100 brightness-100'
                             )}
                         />
 
-                        {/* D-ID Video */}
-                        {videoUrl && (
-                            <video
-                                ref={videoRef}
-                                src={videoUrl}
-                                autoPlay
-                                muted
-                                playsInline
-                                crossOrigin="anonymous"
-                                onLoadedData={() => {
-                                    if (videoRef.current) {
-                                        videoRef.current.muted = false;
-                                        videoRef.current.play().catch(() => {});
-                                    }
-                                }}
-                                onEnded={() => setVideoUrl(null)}
-                                className={"absolute inset-0 w-full h-full object-cover transition-opacity duration-300 " + (
-                                    videoUrl ? 'opacity-100' : 'opacity-0'
-                                )}
-                            />
+                        {/* Speaking glow overlay */}
+                        {isAISpeaking && (
+                            <div className="absolute inset-0 bg-gradient-to-t from-cyan-500/20 via-transparent to-cyan-400/10 animate-pulse"></div>
                         )}
 
-                        {/* Generating indicator */}
-                        {isGenerating && (
-                            <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80">
-                                <div className="flex flex-col items-center space-y-2">
-                                    <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin"></div>
-                                    <span className="text-[9px] text-purple-400 uppercase tracking-wider">Generating</span>
-                                </div>
+                        {/* Thinking overlay */}
+                        {isAIThinking && (
+                            <div className="absolute inset-0 bg-gradient-to-t from-purple-600/20 via-transparent to-purple-400/10 animate-pulse"></div>
+                        )}
+
+                        {/* Voice visualizer bars at bottom when speaking */}
+                        {isAISpeaking && (
+                            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-end space-x-1">
+                                <div className="w-1 bg-cyan-400 rounded-full animate-bounce" style={{ height: '12px', animationDuration: '0.3s' }}></div>
+                                <div className="w-1 bg-cyan-400 rounded-full animate-bounce" style={{ height: '18px', animationDuration: '0.5s', animationDelay: '0.1s' }}></div>
+                                <div className="w-1 bg-cyan-400 rounded-full animate-bounce" style={{ height: '14px', animationDuration: '0.4s', animationDelay: '0.2s' }}></div>
+                                <div className="w-1 bg-cyan-400 rounded-full animate-bounce" style={{ height: '20px', animationDuration: '0.35s', animationDelay: '0.15s' }}></div>
+                                <div className="w-1 bg-cyan-400 rounded-full animate-bounce" style={{ height: '16px', animationDuration: '0.45s', animationDelay: '0.25s' }}></div>
                             </div>
                         )}
-
-                        {/* Error indicator */}
-                        {error && (
-                            <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80">
-                                <div className="flex flex-col items-center space-y-2">
-                                    <div className="w-8 h-8 flex items-center justify-center text-red-400 text-xl">!</div>
-                                    <span className="text-[9px] text-red-400 uppercase tracking-wider">{error}</span>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* State overlay */}
-                        <div className={"absolute inset-0 transition-all duration-300 pointer-events-none " + (
-                            isAISpeaking ? 'bg-gradient-to-t from-cyan-900/10 via-transparent to-transparent' :
-                            isAIThinking ? 'bg-gradient-to-t from-purple-900/20 via-transparent to-transparent' : ''
-                        )}></div>
                     </div>
 
-                    {/* Speaking pulse */}
-                    {isAISpeaking && !isGenerating && (
-                        <div className="absolute inset-0 w-56 h-56 m-auto rounded-full border-2 border-cyan-500/30 animate-ping" style={{animationDuration: '2s'}}></div>
+                    {/* Speaking status indicator */}
+                    {isAISpeaking && (
+                        <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex items-center space-x-2 bg-cyan-500/20 px-3 py-1 rounded-full border border-cyan-500/40">
+                            <div className="w-2 h-2 bg-cyan-400 rounded-full animate-pulse"></div>
+                            <span className="text-[8px] text-cyan-400 uppercase tracking-wider font-bold">Speaking</span>
+                        </div>
                     )}
 
-                    {/* Thinking/generating dots */}
-                    {(isAIThinking || isGenerating) && (
-                        <div className="absolute -bottom-4 left-1/2 -translate-x-1/2 flex space-x-1.5 bg-slate-900/80 px-3 py-1.5 rounded-full border border-purple-500/30">
+                    {/* Thinking dots */}
+                    {isAIThinking && (
+                        <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex space-x-1.5 bg-purple-500/20 px-3 py-1.5 rounded-full border border-purple-500/40">
                             <div className="w-2 h-2 bg-purple-400 rounded-full animate-bounce"></div>
                             <div className="w-2 h-2 bg-purple-400 rounded-full animate-bounce" style={{animationDelay: "150ms"}}></div>
                             <div className="w-2 h-2 bg-purple-400 rounded-full animate-bounce" style={{animationDelay: "300ms"}}></div>
@@ -431,8 +320,10 @@
                     )}
 
                     {/* Name badge */}
-                    <div className="absolute -bottom-8 left-1/2 -translate-x-1/2">
-                        <div className="text-[10px] font-bold tracking-[0.3em] text-cyan-500/70 uppercase">Michel</div>
+                    <div className="absolute -bottom-10 left-1/2 -translate-x-1/2">
+                        <div className={"text-[10px] font-bold tracking-[0.3em] uppercase transition-colors " + (
+                            isAISpeaking ? 'text-cyan-400' : 'text-cyan-500/70'
+                        )}>Michel</div>
                     </div>
                 </div>
             );

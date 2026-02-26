@@ -8,9 +8,21 @@
     {
       "src": "*.css",
       "use": "@vercel/static"
+    },
+    {
+      "src": "api/**/*.js",
+      "use": "@vercel/node"
     }
   ],
   "routes": [
+    {
+      "src": "/api/did(.*)",
+      "dest": "/api/did.js"
+    },
+    {
+      "src": "/api/heygen(.*)",
+      "dest": "/api/heygen.js"
+    },
     {
       "src": "/(.*)",
       "dest": "/index.html"
