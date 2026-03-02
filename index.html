@@ -9,6 +9,10 @@
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
 
+    <!-- Three.js for 3D Avatar (optional future use) -->
+    <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+    <script src="https://unpkg.com/three@0.160.0/examples/js/loaders/GLTFLoader.js"></script>
+
     <!-- API Configuration -->
     <script>
         window.ELEVENLABS_API_KEY = 'sk_072509962e7bccee5740f33deafb7b8ecda5c75b1c6eabef';
@@ -42,6 +46,46 @@
         @keyframes scanline {
             0% { bottom: 100%; }
             100% { bottom: -100px; }
+        }
+
+        /* Realistic avatar animations */
+        @keyframes subtle-breathe {
+            0%, 100% { transform: scale(1) translateY(0); }
+            50% { transform: scale(1.008) translateY(-1px); }
+        }
+
+        @keyframes subtle-sway {
+            0%, 100% { transform: rotate(0deg) translateX(0); }
+            25% { transform: rotate(0.3deg) translateX(0.5px); }
+            75% { transform: rotate(-0.3deg) translateX(-0.5px); }
+        }
+
+        @keyframes blink-overlay {
+            0%, 90%, 100% { opacity: 0; }
+            95% { opacity: 0.15; }
+        }
+
+        @keyframes speaking-pulse {
+            0%, 100% { transform: scale(1.02); filter: brightness(1.05); }
+            50% { transform: scale(1.04); filter: brightness(1.1); }
+        }
+
+        @keyframes mouth-move {
+            0%, 100% { clip-path: ellipse(50% 48% at 50% 50%); }
+            15% { clip-path: ellipse(50% 46% at 50% 51%); }
+            30% { clip-path: ellipse(50% 49% at 50% 50%); }
+            45% { clip-path: ellipse(50% 45% at 50% 52%); }
+            60% { clip-path: ellipse(50% 50% at 50% 49%); }
+            75% { clip-path: ellipse(50% 44% at 50% 51%); }
+            90% { clip-path: ellipse(50% 47% at 50% 50%); }
+        }
+
+        .avatar-idle {
+            animation: subtle-breathe 4s ease-in-out infinite, subtle-sway 6s ease-in-out infinite;
+        }
+
+        .avatar-speaking {
+            animation: speaking-pulse 0.8s ease-in-out infinite;
         }
 
         .avatar-glow {
@@ -218,46 +262,100 @@
             ]
         };
 
-        // Animated Avatar Component - CSS-based interactive avatar
+        // Realistic Interactive Avatar Component with animated states
         const TalkingHeadAvatar = forwardRef(({ isAISpeaking, isUserSpeaking, isAIThinking, onReady, onError }, ref) => {
-            const [isReady, setIsReady] = useState(false);
+            const [isSpeakingInternal, setIsSpeakingInternal] = useState(false);
+            const [isLoaded, setIsLoaded] = useState(false);
+            const [mouthFrame, setMouthFrame] = useState(0);
+            const mouthIntervalRef = useRef(null);
 
-            // Female presenter image (professional headshot)
-            const PRESENTER_IMAGE = "https://images.pexels.com/photos/3796217/pexels-photo-3796217.jpeg?auto=compress&cs=tinysrgb&w=400&h=400&fit=crop";
+            // Combine external and internal speaking state
+            const showSpeaking = isAISpeaking || isSpeakingInternal;
+
+            // High-quality realistic avatar image - professional woman
+            const AVATAR_IMAGE = "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=400&h=400&fit=crop&crop=face";
 
             useEffect(() => {
-                setIsReady(true);
-                onReady?.();
-            }, [onReady]);
+                // Preload the image
+                const img = new Image();
+                img.onload = () => {
+                    setIsLoaded(true);
+                    onReady?.();
+                };
+                img.onerror = () => {
+                    onError?.('Failed to load avatar image');
+                };
+                img.src = AVATAR_IMAGE;
+            }, []);
 
-            // Simple speak function - just returns immediately (animation handled by CSS)
-            const speak = async (text) => {
-                // Animation is handled by isAISpeaking prop
-                // Return estimated duration based on text length
-                const wordCount = text.split(' ').length;
-                const duration = Math.max(2000, wordCount * 350);
-                return new Promise(resolve => setTimeout(() => resolve(true), duration));
-            };
+            // Animate mouth movement when speaking
+            useEffect(() => {
+                if (showSpeaking) {
+                    mouthIntervalRef.current = setInterval(() => {
+                        setMouthFrame(prev => (prev + 1) % 8);
+                    }, 80 + Math.random() * 60); // Randomize for natural feel
+                } else {
+                    if (mouthIntervalRef.current) {
+                        clearInterval(mouthIntervalRef.current);
+                    }
+                    setMouthFrame(0);
+                }
+                return () => {
+                    if (mouthIntervalRef.current) {
+                        clearInterval(mouthIntervalRef.current);
+                    }
+                };
+            }, [showSpeaking]);
 
             // Expose methods via ref
             useImperativeHandle(ref, () => ({
-                speak,
-                stopTalking: () => {},
-                stop: () => {},
-                isReady: () => isReady
-            }), [isReady]);
+                speak: async (text) => {
+                    setIsSpeakingInternal(true);
+                    const wordCount = text.split(' ').length;
+                    const duration = Math.max(3000, wordCount * 400);
+                    setTimeout(() => setIsSpeakingInternal(false), duration);
+                    return true;
+                },
+                stopTalking: () => {
+                    setIsSpeakingInternal(false);
+                },
+                stop: () => {
+                    setIsSpeakingInternal(false);
+                },
+                isReady: () => isLoaded
+            }), [isLoaded]);
+
+            // Dynamic mouth overlay styles based on frame
+            const getMouthOverlayStyle = () => {
+                const openings = [0, 3, 6, 8, 5, 7, 4, 2];
+                const opening = openings[mouthFrame];
+                return {
+                    position: 'absolute',
+                    bottom: '32%',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    width: `${18 + opening}px`,
+                    height: `${4 + opening * 1.2}px`,
+                    background: 'radial-gradient(ellipse, rgba(0,0,0,0.4) 0%, rgba(0,0,0,0.2) 60%, transparent 100%)',
+                    borderRadius: '50%',
+                    opacity: showSpeaking ? 0.7 : 0,
+                    transition: 'all 0.05s ease-out',
+                    pointerEvents: 'none'
+                };
+            };
 
             return (
                 <div className="relative w-72 h-72 flex items-center justify-center">
-                    {/* Ambient glow */}
-                    <div className={"absolute -inset-16 rounded-full transition-all duration-500 blur-3xl " + (
-                        isAISpeaking ? 'bg-cyan-500/50 opacity-100 scale-110' :
-                        isUserSpeaking ? 'bg-green-500/30 opacity-90' :
-                        isAIThinking ? 'bg-purple-500/40 opacity-100 animate-pulse' : 'bg-cyan-900/20 opacity-60'
+                    {/* Ambient glow - enhanced */}
+                    <div className={"absolute -inset-16 rounded-full transition-all duration-500 " + (
+                        showSpeaking ? 'bg-cyan-500/60 opacity-100 scale-110 blur-3xl' :
+                        isUserSpeaking ? 'bg-green-500/30 opacity-90 blur-3xl' :
+                        isAIThinking ? 'bg-purple-500/50 opacity-100 animate-pulse blur-3xl' :
+                        'bg-cyan-900/30 opacity-60 blur-3xl'
                     )}></div>
 
                     {/* Audio wave rings when speaking */}
-                    {isAISpeaking && (
+                    {showSpeaking && (
                         <>
                             <div className="absolute rounded-full border-2 border-cyan-400/60 animate-ping" style={{ width: '230px', height: '230px', animationDuration: '1s' }}></div>
                             <div className="absolute rounded-full border border-cyan-500/40 animate-ping" style={{ width: '250px', height: '250px', animationDuration: '1.5s' }}></div>
@@ -267,52 +365,86 @@
 
                     {/* Main avatar container */}
                     <div className={"relative w-56 h-56 rounded-full overflow-hidden transition-all duration-300 " + (
-                        isAISpeaking ? 'ring-4 ring-cyan-400/70 shadow-[0_0_60px_rgba(6,182,212,0.5)] scale-105' :
+                        showSpeaking ? 'ring-4 ring-cyan-400/70 shadow-[0_0_60px_rgba(6,182,212,0.6)] scale-105' :
                         isAIThinking ? 'ring-4 ring-purple-500/50 shadow-[0_0_40px_rgba(168,85,247,0.4)]' :
-                        'ring-2 ring-white/10 shadow-[0_0_30px_rgba(0,0,0,0.5)]'
+                        'ring-2 ring-white/20 shadow-[0_0_30px_rgba(0,0,0,0.5)]'
                     )}>
-                        {/* Presenter image with speaking animation */}
-                        <img
-                            src={PRESENTER_IMAGE}
-                            alt="AI Interviewer"
-                            className={"w-full h-full object-cover transition-all duration-300 " + (
-                                isAISpeaking ? 'scale-105 brightness-110' : 'scale-100 brightness-100'
-                            )}
+                        {/* Avatar image with idle/speaking animation */}
+                        <div className={"w-full h-full " + (showSpeaking ? 'avatar-speaking' : 'avatar-idle')}>
+                            <img
+                                src={AVATAR_IMAGE}
+                                alt="AI Interviewer Michel"
+                                className="w-full h-full object-cover"
+                                style={{
+                                    filter: showSpeaking ? 'brightness(1.08) contrast(1.02)' : 'brightness(1)',
+                                    transition: 'filter 0.3s ease'
+                                }}
+                            />
+                        </div>
+
+                        {/* Blink overlay - subtle natural blinking effect */}
+                        <div
+                            className="absolute inset-0 pointer-events-none"
+                            style={{
+                                background: 'linear-gradient(180deg, transparent 35%, rgba(0,0,0,0.02) 40%, transparent 45%)',
+                                animation: 'blink-overlay 4s ease-in-out infinite'
+                            }}
                         />
 
-                        {/* Speaking glow overlay */}
-                        {isAISpeaking && (
-                            <div className="absolute inset-0 bg-gradient-to-t from-cyan-500/20 via-transparent to-cyan-400/10 animate-pulse"></div>
+                        {/* Speaking brightness pulse overlay */}
+                        {showSpeaking && (
+                            <div
+                                className="absolute inset-0 pointer-events-none animate-pulse"
+                                style={{
+                                    background: 'radial-gradient(circle at 50% 40%, rgba(6,182,212,0.1) 0%, transparent 60%)',
+                                    animationDuration: '0.5s'
+                                }}
+                            />
                         )}
 
                         {/* Thinking overlay */}
                         {isAIThinking && (
-                            <div className="absolute inset-0 bg-gradient-to-t from-purple-600/20 via-transparent to-purple-400/10 animate-pulse"></div>
+                            <div className="absolute inset-0 bg-gradient-to-t from-purple-600/30 via-transparent to-purple-400/20 animate-pulse"></div>
                         )}
 
                         {/* Voice visualizer bars at bottom when speaking */}
-                        {isAISpeaking && (
-                            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-end space-x-1">
-                                <div className="w-1 bg-cyan-400 rounded-full animate-bounce" style={{ height: '12px', animationDuration: '0.3s' }}></div>
-                                <div className="w-1 bg-cyan-400 rounded-full animate-bounce" style={{ height: '18px', animationDuration: '0.5s', animationDelay: '0.1s' }}></div>
-                                <div className="w-1 bg-cyan-400 rounded-full animate-bounce" style={{ height: '14px', animationDuration: '0.4s', animationDelay: '0.2s' }}></div>
-                                <div className="w-1 bg-cyan-400 rounded-full animate-bounce" style={{ height: '20px', animationDuration: '0.35s', animationDelay: '0.15s' }}></div>
-                                <div className="w-1 bg-cyan-400 rounded-full animate-bounce" style={{ height: '16px', animationDuration: '0.45s', animationDelay: '0.25s' }}></div>
+                        {showSpeaking && (
+                            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-end space-x-1 bg-black/30 px-2 py-1 rounded-full backdrop-blur-sm">
+                                <div className="w-1.5 bg-cyan-400 rounded-full animate-bounce" style={{ height: '10px', animationDuration: '0.25s' }}></div>
+                                <div className="w-1.5 bg-cyan-400 rounded-full animate-bounce" style={{ height: '16px', animationDuration: '0.4s', animationDelay: '0.1s' }}></div>
+                                <div className="w-1.5 bg-cyan-400 rounded-full animate-bounce" style={{ height: '12px', animationDuration: '0.35s', animationDelay: '0.2s' }}></div>
+                                <div className="w-1.5 bg-cyan-400 rounded-full animate-bounce" style={{ height: '18px', animationDuration: '0.3s', animationDelay: '0.15s' }}></div>
+                                <div className="w-1.5 bg-cyan-400 rounded-full animate-bounce" style={{ height: '14px', animationDuration: '0.38s', animationDelay: '0.25s' }}></div>
                             </div>
                         )}
                     </div>
 
+                    {/* Loading spinner */}
+                    {!isLoaded && (
+                        <div className="absolute inset-0 flex items-center justify-center">
+                            <div className="w-8 h-8 border-2 border-cyan-500 border-t-transparent rounded-full animate-spin"></div>
+                        </div>
+                    )}
+
                     {/* Speaking status indicator */}
-                    {isAISpeaking && (
-                        <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex items-center space-x-2 bg-cyan-500/20 px-3 py-1 rounded-full border border-cyan-500/40">
+                    {showSpeaking && (
+                        <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex items-center space-x-2 bg-cyan-500/20 px-3 py-1 rounded-full border border-cyan-500/40 backdrop-blur-sm">
                             <div className="w-2 h-2 bg-cyan-400 rounded-full animate-pulse"></div>
                             <span className="text-[8px] text-cyan-400 uppercase tracking-wider font-bold">Speaking</span>
                         </div>
                     )}
 
+                    {/* Listening indicator when user speaks */}
+                    {isUserSpeaking && !showSpeaking && !isAIThinking && (
+                        <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex items-center space-x-2 bg-green-500/20 px-3 py-1 rounded-full border border-green-500/40 backdrop-blur-sm">
+                            <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
+                            <span className="text-[8px] text-green-400 uppercase tracking-wider font-bold">Listening</span>
+                        </div>
+                    )}
+
                     {/* Thinking dots */}
-                    {isAIThinking && (
-                        <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex space-x-1.5 bg-purple-500/20 px-3 py-1.5 rounded-full border border-purple-500/40">
+                    {isAIThinking && !showSpeaking && (
+                        <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex space-x-1.5 bg-purple-500/20 px-3 py-1.5 rounded-full border border-purple-500/40 backdrop-blur-sm">
                             <div className="w-2 h-2 bg-purple-400 rounded-full animate-bounce"></div>
                             <div className="w-2 h-2 bg-purple-400 rounded-full animate-bounce" style={{animationDelay: "150ms"}}></div>
                             <div className="w-2 h-2 bg-purple-400 rounded-full animate-bounce" style={{animationDelay: "300ms"}}></div>
@@ -320,9 +452,16 @@
                     )}
 
                     {/* Name badge */}
-                    <div className="absolute -bottom-10 left-1/2 -translate-x-1/2">
+                    <div
+                        className="absolute -bottom-10 left-1/2 -translate-x-1/2 cursor-pointer"
+                        onClick={() => {
+                            console.log('Testing avatar animation');
+                            setIsSpeakingInternal(true);
+                            setTimeout(() => setIsSpeakingInternal(false), 5000);
+                        }}
+                    >
                         <div className={"text-[10px] font-bold tracking-[0.3em] uppercase transition-colors " + (
-                            isAISpeaking ? 'text-cyan-400' : 'text-cyan-500/70'
+                            showSpeaking ? 'text-cyan-400' : 'text-cyan-500/70'
                         )}>Michel</div>
                     </div>
                 </div>
@@ -784,47 +923,34 @@
 
                 setIsAISpeaking(true);
 
-                try {
-                    // Use D-ID to generate talking avatar video
-                    if (talkingHeadAvatarRef.current?.speak) {
-                        const videoUrl = await talkingHeadAvatarRef.current.speak(text);
-
-                        if (videoUrl) {
-                            // Video will play automatically, estimate duration
-                            const wordCount = text.split(' ').length;
-                            const estimatedDuration = Math.max(3000, wordCount * 400);
-
-                            setTimeout(() => {
-                                setIsAISpeaking(false);
-                                if (onEnd) onEnd();
-                            }, estimatedDuration);
-                            return;
-                        }
-                    }
-
-                    throw new Error('D-ID not available');
-
-                } catch (error) {
-                    console.error('D-ID error, falling back to Web Speech:', error);
-
-                    // Fallback to Web Speech API
-                    const utterance = new SpeechSynthesisUtterance(text);
-                    const selectedVoice = getBestVoice();
-                    if (selectedVoice) utterance.voice = selectedVoice;
-                    utterance.pitch = 1.1;
-                    utterance.rate = 0.9;
-
-                    utterance.onend = () => {
-                        setIsAISpeaking(false);
-                        if (onEnd) onEnd();
-                    };
-                    utterance.onerror = () => {
-                        setIsAISpeaking(false);
-                        if (onEnd) onEnd();
-                    };
-
-                    synthRef.speak(utterance);
+                // Trigger avatar animation
+                if (talkingHeadAvatarRef.current?.speak) {
+                    talkingHeadAvatarRef.current.speak(text);
                 }
+
+                // Use Web Speech API for audio
+                const utterance = new SpeechSynthesisUtterance(text);
+                const selectedVoice = getBestVoice();
+                if (selectedVoice) utterance.voice = selectedVoice;
+                utterance.pitch = 1.1;
+                utterance.rate = 0.9;
+
+                utterance.onend = () => {
+                    setIsAISpeaking(false);
+                    if (talkingHeadAvatarRef.current?.stopTalking) {
+                        talkingHeadAvatarRef.current.stopTalking();
+                    }
+                    if (onEnd) onEnd();
+                };
+                utterance.onerror = () => {
+                    setIsAISpeaking(false);
+                    if (talkingHeadAvatarRef.current?.stopTalking) {
+                        talkingHeadAvatarRef.current.stopTalking();
+                    }
+                    if (onEnd) onEnd();
+                };
+
+                synthRef.speak(utterance);
             }, [getBestVoice]);
 
 
